@@ -3,6 +3,7 @@
   import Dashboard from './components/Dashboard.svelte'
   import SettingsView from './components/SettingsView.svelte'
   import TitleBar from './components/TitleBar.svelte'
+  import Tooltip from './components/Tooltip.svelte'
   import Modal from './components/Modal.svelte'
   import { guard } from './lib/guard.svelte'
   import { refreshAll, refreshOnFocus } from './lib/store.svelte'
@@ -29,6 +30,7 @@
 </script>
 
 <TitleBar />
+<Tooltip />
 <div class="shell">
   <Sidebar {page} onpage={(p) => (page = p)} {nav} />
   <div class="content">

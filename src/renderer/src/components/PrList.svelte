@@ -10,36 +10,56 @@
   }
   let { prs, showAuthor = false }: { prs: PullRequest[]; showAuthor?: boolean } = $props()
 
-  type Tag = { text: string; kind: 'bad' | 'warn' | 'ok' | 'muted' }
+  type Tag = { text: string; kind: 'bad' | 'warn' | 'ok' | 'muted' | 'auto' | 'go' }
+  /** tutti i requisiti soddisfatti (review, CI, conflitti) e non draft */
+  const ready = (p: PullRequest): boolean => p.mergeState === 'CLEAN' && !p.isDraft
   function tags(p: PullRequest): Tag[] {
     const t: Tag[] = []
-    if (p.checks === 'FAILURE' || p.checks === 'ERROR') t.push({ text: 'CI rossa', kind: 'bad' })
-    else if (p.checks === 'PENDING') t.push({ text: 'CI in corso', kind: 'warn' })
-    else if (p.checks === 'SUCCESS') t.push({ text: 'CI ok', kind: 'ok' })
     if (p.mergeable === 'CONFLICTING') t.push({ text: 'conflitti', kind: 'bad' })
     if (p.reviewDecision === 'CHANGES_REQUESTED') t.push({ text: 'modifiche richieste', kind: 'bad' })
     else if (p.reviewDecision === 'APPROVED') t.push({ text: 'approvata', kind: 'ok' })
     else if (p.reviewDecision === 'REVIEW_REQUIRED') t.push({ text: 'in attesa review', kind: 'muted' })
-    if (p.isDraft) t.push({ text: 'draft', kind: 'muted' })
+    if (ready(p)) t.unshift({ text: 'pronta al merge', kind: 'go' })
+    if (p.autoMerge) t.unshift({ text: 'automerge', kind: 'auto' })
     return t
   }
   const urgency = (p: PullRequest): number =>
     p.checks === 'FAILURE' || p.checks === 'ERROR' || p.mergeable === 'CONFLICTING' || p.reviewDecision === 'CHANGES_REQUESTED' ? 0 : p.checks === 'PENDING' ? 1 : 2
   const sorted = $derived([...prs].sort((a, b) => urgency(a) - urgency(b)))
-  const dot = ['var(--bad)', 'var(--warn)', 'var(--ok)']
+  const STATE = { OPEN: 'Aperta', DRAFT: 'Draft' } as const
+  const CI = {
+    SUCCESS: ['ok', 'CI ok'], FAILURE: ['bad', 'CI rossa'], ERROR: ['bad', 'CI in errore'], PENDING: ['warn', 'CI in corso'], NONE: ['none', 'Nessuna CI']
+  } as const
 </script>
 
 {#if claudeError}<p class="err">{claudeError}</p>{/if}
 <ul>
   {#each sorted as p (p.url)}
+    {@const ci = CI[p.checks] ?? CI.NONE}
     <li>
-      <span class="dot" style="background:{dot[urgency(p)]}"></span>
+      <ClaudeButton kind="pr" project={keyOf(p)} label="Apri {p.repo}#{p.number} in Claude" open={(t, f) => openClaude(p, t, f)} />
+      <div class="icons">
+        <!-- icona 1: stato della PR; icona 2: CI -->
+        <span class="ico {p.state.toLowerCase()}" title={STATE[p.state]}>
+          <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <circle cx="4" cy="3.5" r="1.7" /><circle cx="4" cy="12.5" r="1.7" /><circle cx="12" cy="12.5" r="1.7" />
+              <path d="M4 5.2v5.6M12 10.8V6.5a2 2 0 0 0-2-2H8" stroke-dasharray={p.state === 'DRAFT' ? '0.1 2.6' : undefined} />
+          </svg>
+        </span>
+          <span class="ico ci {ci[0]}" title={ci[1]}>
+            <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              {#if ci[0] === 'ok'}<circle cx="8" cy="8" r="6.2" /><path d="M5.2 8.2l2 2 3.6-4.2" />
+              {:else if ci[0] === 'bad'}<circle cx="8" cy="8" r="6.2" /><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" />
+              {:else if ci[0] === 'warn'}<circle cx="8" cy="8" r="6.2" stroke-dasharray="9 30" class="spin" />
+              {:else}<circle cx="8" cy="8" r="6.2" stroke-dasharray="2 3" /><path d="M6 8h4" />{/if}
+            </svg>
+          </span>
+      </div>
       <div class="main">
         <button class="link title" onclick={() => window.api.openExternal(p.url)}>{p.title}</button>
         <div class="meta">{p.repo}#{p.number}{showAuthor ? ` · ${p.author}` : ''} · {ago(p.updatedAt)}</div>
         <div class="tags">{#each tags(p) as t}<span class="tag {t.kind}">{t.text}</span>{/each}</div>
       </div>
-      <ClaudeButton kind="pr" project={keyOf(p)} label="Apri {p.repo}#{p.number} in Claude" open={(t, f) => openClaude(p, t, f)} />
     </li>
   {:else}
     <li class="empty">Nessuna PR</li>
@@ -49,7 +69,14 @@
 <style>
   ul { list-style: none; margin: 0 0 10px; padding: 0; }
   li { display: flex; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex: none; }
+  .icons { display: flex; gap: 5px; flex: none; margin-top: 1px; }
+  .ico { display: inline-flex; line-height: 0; }
+  .ico.open, .ico.ok { color: #3fb950; }
+  .ico.draft, .ico.none { color: #8b929b; }
+  .ico.bad { color: #f85149; }
+  .ico.warn { color: #d29922; }
+  .spin { transform-origin: 8px 8px; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .main { flex: 1; min-width: 0; }
   .title { text-align: left; }
   .meta { font-size: 12px; color: var(--muted); }
@@ -58,6 +85,8 @@
   .tag.bad { background: #3a1f1f; color: #f09a94; }
   .tag.warn { background: #3a2f17; color: #f2c46d; }
   .tag.ok { background: #173226; color: #7fd2a4; }
+  .tag.auto { background: #2a2147; color: #b9a2ff; }
+  .tag.go { background: #1b4d36; color: #9ff0c0; font-weight: 600; }
   .tag.muted { background: #232733; color: var(--muted); }
   .empty { color: var(--muted); }
   .err { color: var(--bad); font-size: 13px; margin: 0 0 6px; }

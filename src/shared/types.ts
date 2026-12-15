@@ -79,14 +79,22 @@ export interface PullRequest {
   url: string
   repo: string
   isDraft: boolean
+  /** stato mostrato: aperta o draft */
+  state: 'OPEN' | 'DRAFT'
   reviewDecision: string | null
   checks: 'SUCCESS' | 'FAILURE' | 'PENDING' | 'ERROR' | 'NONE'
   mergeable: string
   updatedAt: string
   author: string
+  /** automerge attivo (GitHub la mergia da sola quando i requisiti sono soddisfatti) */
+  autoMerge: boolean
+  /** CLEAN = tutti i requisiti soddisfatti, pronta al merge */
+  mergeState: string
 }
 
 export interface PullRequests {
+  /** quante mie PR sono state mergiate oggi (solo il numero: non sono piu' da fare) */
+  mergedToday: number
   mine: PullRequest[]
   reviewRequested: PullRequest[]
 }
