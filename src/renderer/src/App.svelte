@@ -1,36 +1,61 @@
 <script lang="ts">
   import Sidebar from './components/Sidebar.svelte'
-  import TogglBar from './components/TogglBar.svelte'
-  import JiraPanel from './components/JiraPanel.svelte'
-  import PrPanel from './components/PrPanel.svelte'
+  import Dashboard from './components/Dashboard.svelte'
   import SettingsView from './components/SettingsView.svelte'
+  import TitleBar from './components/TitleBar.svelte'
+  import Modal from './components/Modal.svelte'
+  import { guard } from './lib/guard.svelte'
   import { refreshAll, refreshOnFocus } from './lib/store.svelte'
   import { views } from './lib/views.svelte'
 
   $effect(() => { views.load(); refreshAll(); return refreshOnFocus() })
   let page = $state<'dashboard' | 'settings'>('dashboard')
+  // uscendo dalle impostazioni con modifiche non salvate si chiede conferma
+  let pending = $state<(() => void) | null>(null)
+  function nav(go: () => void): void {
+    if (page === 'settings' && guard.dirty) pending = go
+    else go()
+  }
+  function leave(): void {
+    const go = pending
+    pending = null
+    guard.dirty = false
+    go?.()
+  }
+  async function saveAndLeave(): Promise<void> {
+    if (guard.save && (await guard.save())) leave()
+    else pending = null // salvataggio fallito: resta nelle impostazioni, l'errore e' mostrato li'
+  }
 </script>
 
+<TitleBar />
 <div class="shell">
-  <Sidebar {page} onpage={(p) => (page = p)} />
+  <Sidebar {page} onpage={(p) => (page = p)} {nav} />
   <div class="content">
     {#if page === 'settings'}
-      <SettingsView onclose={() => (page = 'dashboard')} />
+      <SettingsView onclose={() => nav(() => (page = 'dashboard'))} />
     {:else}
-      <div class="dash">
-        <TogglBar />
-        <div class="cols">
-          <JiraPanel />
-          <PrPanel />
-        </div>
-      </div>
+      <Dashboard />
     {/if}
   </div>
 </div>
 
+{#if pending}
+  <Modal title="Modifiche non salvate" onclose={() => (pending = null)}>
+    <p class="warn">Hai modificato le impostazioni senza salvare. Se esci ora le perdi.</p>
+    <div class="btns">
+      <button class="primary" onclick={() => (pending = null)}>Resta qui</button>
+      <button onclick={saveAndLeave}>Salva ed esci</button>
+      <button class="danger" onclick={leave}>Esci senza salvare</button>
+    </div>
+  </Modal>
+{/if}
+
 <style>
-  .shell { display: flex; height: 100vh; }
+  .warn { margin: 0 0 14px; }
+  .btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  .primary { border-color: var(--accent); }
+  .danger { border-color: var(--bad); color: var(--bad); }
+  .shell { display: flex; height: calc(100vh - 36px); }
   .content { flex: 1; min-width: 0; overflow: auto; }
-  .dash { display: flex; flex-direction: column; gap: 12px; padding: 14px; min-height: 100%; }
-  .cols { display: grid; grid-template-columns: 1.5fr 1fr; gap: 12px; align-items: start; }
 </style>

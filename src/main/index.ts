@@ -5,7 +5,7 @@ import { loadEnv } from './env'
 import { fetchJiraIssues } from './services/jira'
 import { fetchTogglToday, fetchTogglMeta, createTogglEntry, updateTogglEntry } from './services/toggl'
 import { fetchPullRequests } from './services/github'
-import { openInClaude } from './services/claude'
+import { openInClaude, openPrInClaude } from './services/claude'
 import { loadSettings, saveSettings } from './settings'
 
 async function wrap<T>(fn: () => Promise<T>): Promise<Section<T>> {
@@ -24,6 +24,7 @@ function registerIpc(): void {
     return r.canceled ? null : r.filePaths[0]
   })
   ipcMain.handle('claude:open', (_e, issue) => wrap(async () => { await openInClaude(issue); return null }))
+  ipcMain.handle('claude:open-pr', (_e, pr) => wrap(async () => { await openPrInClaude(pr); return null }))
   ipcMain.handle('jira', () => wrap(fetchJiraIssues))
   ipcMain.handle('toggl', () => wrap(fetchTogglToday))
   ipcMain.handle('prs', () => wrap(fetchPullRequests))
@@ -40,6 +41,9 @@ function createWindow(): void {
     width: 1100,
     height: 760,
     autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#101217', symbolColor: '#e6e8eb', height: 36 },
+    backgroundColor: '#14161b',
     icon: join(__dirname, '../../build/icon.png'),
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
   })

@@ -106,6 +106,7 @@ export interface DashboardApi {
   saveSettings: (settings: Settings) => Promise<Section<Settings>>
   pickFolder: () => Promise<string | null>
   openInClaude: (issue: ClaudeIssueRef) => Promise<Section<null>>
+  openPrInClaude: (pr: ClaudePrRef) => Promise<Section<null>>
 }
 
 /** Regola per progetto Jira (prefisso della chiave, es. MGWD). Campo vuoto = usa il default. */
@@ -113,12 +114,16 @@ export interface ProjectRule {
   key: string
   folder: string
   prompt: string
+  /** template per le PR (il progetto si ricava dalla chiave Jira nel titolo) */
+  prPrompt: string
 }
 
 export interface ClaudeSettings {
   defaultFolder: string
   /** Placeholder: {key} {url} {summary} */
   defaultPrompt: string
+  /** Placeholder: {key} (puo' essere vuoto) {url} {title} {number} {repo} */
+  defaultPrPrompt: string
   projects: ProjectRule[]
 }
 
@@ -131,6 +136,8 @@ export interface JiraView {
   statuses: string[]
   /** mostra solo issue con un cambio di stato questa settimana */
   changedThisWeek: boolean
+  /** emoji mostrata nella sidebar (soprattutto da collassata); vuota = iniziale del nome */
+  icon: string
   /** vuoto = tutti i progetti */
   projects: string[]
 }
@@ -142,13 +149,31 @@ export interface TogglSettings {
   defaultMinutes: number
 }
 
+export type CardId = 'jira' | 'prMine' | 'prReview'
+/** Una riga della dashboard: una card a tutta larghezza oppure due colonne di card */
+export type LayoutSegment = { full: CardId } | { cols: [CardId[], CardId[]] }
+
 export interface Settings {
+  layout: LayoutSegment[]
   toggl: TogglSettings
   claude: ClaudeSettings
   jiraViews: JiraView[]
 }
 
+export interface ClaudePrRef {
+  /** se presenti sostituiscono template e cartella configurati (uso singolo) */
+  template?: string
+  folder?: string
+  url: string
+  title: string
+  number: number
+  repo: string
+}
+
 export interface ClaudeIssueRef {
+  /** se presenti sostituiscono template e cartella configurati (uso singolo) */
+  template?: string
+  folder?: string
   key: string
   summary: string
 }

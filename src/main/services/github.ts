@@ -6,7 +6,7 @@ const run = promisify(execFile)
 
 const FRAGMENT = `
   ... on PullRequest {
-    number title url isDraft reviewDecision mergeable updatedAt
+    number title url isDraft reviewDecision mergeable updatedAt viewerSubscription
     author { login }
     repository { nameWithOwner }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -43,6 +43,7 @@ export async function fetchPullRequests(): Promise<PullRequests> {
   const data = JSON.parse(stdout).data
   return {
     mine: data.mine.nodes.filter(Boolean).map(map),
-    reviewRequested: data.review.nodes.filter(Boolean).map(map)
+    // unsubscribe/ignore da GitHub = "non mi interessa piu'": la PR esce dalla lista review anche se la richiesta resta
+    reviewRequested: data.review.nodes.filter((n: any) => n && n.viewerSubscription !== 'UNSUBSCRIBED' && n.viewerSubscription !== 'IGNORED').map(map)
   }
 }

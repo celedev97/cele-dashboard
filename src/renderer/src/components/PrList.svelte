@@ -1,6 +1,13 @@
 <script lang="ts">
   import type { PullRequest } from '@shared/types'
   import { ago } from '../lib/format'
+  import ClaudeButton from './ClaudeButton.svelte'
+  let claudeError = $state<string | null>(null)
+  const keyOf = (p: PullRequest): string => /\b([A-Z][A-Z0-9_]*)-\d+\b/.exec(p.title)?.[1] ?? ''
+  async function openClaude(p: PullRequest, template?: string, folder?: string): Promise<void> {
+    const res = await window.api.openPrInClaude({ url: p.url, title: p.title, number: p.number, repo: p.repo, template, folder })
+    claudeError = res.ok ? null : res.error
+  }
   let { prs, showAuthor = false }: { prs: PullRequest[]; showAuthor?: boolean } = $props()
 
   type Tag = { text: string; kind: 'bad' | 'warn' | 'ok' | 'muted' }
@@ -22,6 +29,7 @@
   const dot = ['var(--bad)', 'var(--warn)', 'var(--ok)']
 </script>
 
+{#if claudeError}<p class="err">{claudeError}</p>{/if}
 <ul>
   {#each sorted as p (p.url)}
     <li>
@@ -31,6 +39,7 @@
         <div class="meta">{p.repo}#{p.number}{showAuthor ? ` · ${p.author}` : ''} · {ago(p.updatedAt)}</div>
         <div class="tags">{#each tags(p) as t}<span class="tag {t.kind}">{t.text}</span>{/each}</div>
       </div>
+      <ClaudeButton kind="pr" project={keyOf(p)} label="Apri {p.repo}#{p.number} in Claude" open={(t, f) => openClaude(p, t, f)} />
     </li>
   {:else}
     <li class="empty">Nessuna PR</li>
@@ -51,4 +60,5 @@
   .tag.ok { background: #173226; color: #7fd2a4; }
   .tag.muted { background: #232733; color: var(--muted); }
   .empty { color: var(--muted); }
+  .err { color: var(--bad); font-size: 13px; margin: 0 0 6px; }
 </style>

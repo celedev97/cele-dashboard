@@ -3,7 +3,7 @@
   import { views, filterByView, baseIssues } from '../lib/views.svelte'
   import { statusColors } from '../lib/badge'
   import Panel from './Panel.svelte'
-  import ClaudeIcon from './ClaudeIcon.svelte'
+  import ClaudeButton from './ClaudeButton.svelte'
 
   function dragStart(e: DragEvent, key: string, summary: string): void {
     e.dataTransfer?.setData('application/x-jira', JSON.stringify({ key, summary }))
@@ -11,8 +11,8 @@
   }
 
   let claudeError = $state<string | null>(null)
-  async function openClaude(key: string, summary: string): Promise<void> {
-    const res = await window.api.openInClaude({ key, summary })
+  async function openClaude(key: string, summary: string, template?: string, folder?: string): Promise<void> {
+    const res = await window.api.openInClaude({ key, summary, template, folder })
     claudeError = res.ok ? null : res.error
   }
 
@@ -44,7 +44,7 @@
     {#each visible as i (i.key)}
       {@const col = statusColors(i.status, i.statusCategory)}
       <li draggable="true" ondragstart={(e) => dragStart(e, i.key, i.summary)} title="Trascina su Toggl per creare una entry">
-        <button class="claude" title="Apri in Claude" aria-label="Apri {i.key} in Claude" onclick={() => openClaude(i.key, i.summary)}><ClaudeIcon /></button>
+        <ClaudeButton kind="issue" project={i.project} label="Apri {i.key} in Claude" open={(t, f) => openClaude(i.key, i.summary, t, f)} />
         <button class="link key" onclick={() => window.api.openExternal(i.url)}>{i.key}</button>
         <span class="sum">{i.summary}</span>
         <span class="badge" style="background:{col.bg};color:{col.fg}">{i.status}</span>
@@ -65,7 +65,6 @@
   ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
   li { cursor: grab; display: flex; gap: 8px; align-items: center; padding: 7px 2px; border-top: 1px solid var(--border); }
   .empty { color: var(--muted); }
-  .claude { padding: 2px 5px; color: #d97757; line-height: 0; }
   .key { width: 76px; color: var(--muted); font-size: 12px; flex: none; }
   .sum { flex: 1; min-width: 0; }
   .badge { font-size: 11px; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }

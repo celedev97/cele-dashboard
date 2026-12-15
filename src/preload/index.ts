@@ -12,7 +12,8 @@ const api: DashboardApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
-  openInClaude: (issue) => ipcRenderer.invoke('claude:open', issue)
+  openInClaude: (issue) => ipcRenderer.invoke('claude:open', issue),
+  openPrInClaude: (pr) => ipcRenderer.invoke('claude:open-pr', pr)
 }
 
 contextBridge.exposeInMainWorld('api', api)
