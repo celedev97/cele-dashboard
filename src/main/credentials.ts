@@ -143,3 +143,28 @@ export function migrateFromEnv(): void {
   }
   if (changed) write(data)
 }
+
+/** Tutte le credenziali dei moduli in chiaro (solo per il backup cifrato con passphrase: non esce mai verso il renderer). */
+export function exportCredentialsPlain(): Stored {
+  const out: Stored = {}
+  for (const m of MODULES) {
+    for (const f of m.fields) {
+      const stored = read().data[m.id]?.[f.key]
+      const v = f.secret ? dec(stored) : (stored ?? '')
+      if (v) (out[m.id] ??= {})[f.key] = v
+    }
+  }
+  return out
+}
+
+/** Scrive credenziali in chiaro nel file locale (i segreti vengono cifrati qui, per questo PC); i campi non presenti nel backup restano invariati. */
+export function importCredentialsPlain(input: Stored): void {
+  const { data } = read()
+  for (const m of MODULES) {
+    for (const f of m.fields) {
+      const v = input?.[m.id]?.[f.key]
+      if (typeof v === 'string' && v) (data[m.id] ??= {})[f.key] = f.secret ? enc(v) : v
+    }
+  }
+  write(data)
+}

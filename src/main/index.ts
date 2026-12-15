@@ -8,6 +8,7 @@ import { fetchTogglToday, fetchTogglMeta, createTogglEntry, updateTogglEntry } f
 import { fetchPullRequests } from './services/github'
 import { fetchForgejoPrs } from './services/forgejo'
 import { fetchTrello, trelloChecklists, updateTrelloCard, createTrelloCard, trelloChecklistOp } from './services/trello'
+import { exportBackup, importBackup } from './backup'
 import { checkUpdate, installUpdate } from './services/update'
 import { openInClaude, openPrInClaude, openTrelloInClaude } from './services/claude'
 import { loadSettings, saveSettings } from './settings'
@@ -26,6 +27,8 @@ function registerIpc(): void {
   ipcMain.handle('settings:save', (_e, s) => wrap(async () => saveSettings(s)))
   ipcMain.handle('credentials:get', () => credentialsInfo())
   ipcMain.handle('credentials:save', (_e, c) => wrap(async () => saveCredentials(c)))
+  ipcMain.handle('backup:export', (e, pass, withSettings) => wrap(() => exportBackup(BrowserWindow.fromWebContents(e.sender), pass, withSettings === true)))
+  ipcMain.handle('backup:import', (e, pass) => wrap(() => importBackup(BrowserWindow.fromWebContents(e.sender), pass)))
   ipcMain.handle('update:check', () => wrap(checkUpdate))
   ipcMain.handle('update:install', (e) => wrap(async () => { await installUpdate(BrowserWindow.fromWebContents(e.sender)); return null }))
   ipcMain.handle('pick-folder', async () => {

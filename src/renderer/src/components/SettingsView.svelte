@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { CredentialsInfo, CredentialsInput, Settings } from '@shared/types'
   import { MODULES } from '@shared/modules'
+  import Modal from './Modal.svelte'
   import MultiPick from './MultiPick.svelte'
   import ProjectSelect from './ProjectSelect.svelte'
   import { views } from '../lib/views.svelte'
@@ -44,6 +45,34 @@
     drop = {}
   }
   $effect(() => { Promise.all([window.api.getSettings(), window.api.getCredentials()]).then(([s, c]) => { loadCreds(c); load(s) }) })
+
+  // backup trasportabile (credenziali + impostazioni) cifrato con passphrase
+  let backup = $state<'export' | 'import' | null>(null)
+  let pass = $state('')
+  let pass2 = $state('')
+  let withSettings = $state(true)
+  let backupMsg = $state('')
+  let backupBusy = $state(false)
+  async function runBackup(): Promise<void> {
+    backupMsg = ''
+    if (backup === 'export' && pass !== pass2) { backupMsg = 'Le due passphrase sono diverse'; return }
+    backupBusy = true
+    const res = backup === 'export' ? await window.api.exportBackup(pass, withSettings) : await window.api.importBackup(pass)
+    backupBusy = false
+    if (!res.ok) { backupMsg = res.error; return }
+    if (res.data === null) return // selettore di file annullato
+    if (backup === 'import') {
+      const [s, c] = await Promise.all([window.api.getSettings(), window.api.getCredentials()])
+      views.set(s)
+      loadCreds(c)
+      load(s)
+      jira.refresh(); prs.refresh(); forgejoPrs.refresh(); trello.refresh(); toggl.refresh(); togglMeta.refresh()
+      msg = 'Backup importato'
+    } else msg = 'Backup salvato'
+    backup = null
+    pass = ''
+    pass2 = ''
+  }
 
   async function browse(current: string, set: (v: string) => void): Promise<void> {
     const f = await window.api.pickFolder()
@@ -178,6 +207,12 @@
         {#if credInfo?.encrypted}I token sono cifrati con Windows (legati al tuo utente).{:else}<b>Cifratura di sistema non disponibile: i token sono salvati in chiaro.</b>{/if}
         Un modulo spento non scarica dati e le sue card restano come segnaposto. Le card si aggiungono dalla dashboard (Modifica layout).
       </p>
+      <h3>Backup e trasferimento</h3>
+      <p class="hint">I token sono cifrati con Windows e legati a utente e PC: un altro computer non puo' leggerli. Per spostarli esporta un backup protetto da passphrase e importalo sull'altro PC (Impostazioni > Moduli).</p>
+      <div class="row">
+        <button onclick={() => { backup = 'export'; pass = ''; pass2 = ''; backupMsg = '' }}>Esporta backup...</button>
+        <button onclick={() => { backup = 'import'; pass = ''; backupMsg = '' }}>Importa backup...</button>
+      </div>
       {#each MODULES as m (m.id)}
         <h3 class="mh">{m.icon} {m.name}
           <label class="on"><input type="checkbox" checked={form.modules[m.id] !== false} onchange={(e) => (form!.modules[m.id] = e.currentTarget.checked)} /> Attivo</label>
@@ -261,6 +296,27 @@
       {/each}
       <button onclick={() => form!.claude.trelloRules.push({ board: '', folder: '', prompt: '' })}>+ Aggiungi board</button>
     </section>
+    {/if}
+
+    {#if backup}
+      <Modal title={backup === 'export' ? 'Esporta backup' : 'Importa backup'} onclose={() => { if (!backupBusy) backup = null }}>
+        <form onsubmit={(e) => { e.preventDefault(); void runBackup() }}>
+          <label>Passphrase{backup === 'export' ? ' (minimo 8 caratteri; senza non si recupera)' : ' del backup'}
+            <input type="password" bind:value={pass} autocomplete="new-password" />
+          </label>
+          {#if backup === 'export'}
+            <label>Ripeti la passphrase<input type="password" bind:value={pass2} autocomplete="new-password" /></label>
+            <label class="on" style="margin-bottom:10px"><input type="checkbox" bind:checked={withSettings} /> Includi dashboard e impostazioni (non solo le credenziali)</label>
+          {:else}
+            <p class="hint">Le credenziali del backup sostituiscono quelle dei campi che contiene; se include le impostazioni, sostituiscono anche dashboard e card di questo PC.</p>
+          {/if}
+          {#if backupMsg}<p class="hint" style="color:var(--bad)">{backupMsg}</p>{/if}
+          <div class="row" style="justify-content:flex-end">
+            <button type="button" onclick={() => (backup = null)} disabled={backupBusy}>Annulla</button>
+            <button type="submit" class="primary" disabled={backupBusy || pass.length < (backup === 'export' ? 8 : 1)}>{backupBusy ? 'Attendi...' : backup === 'export' ? 'Scegli dove salvare' : 'Scegli il file'}</button>
+          </div>
+        </form>
+      </Modal>
     {/if}
 
     <footer>
