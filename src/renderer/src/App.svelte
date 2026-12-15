@@ -4,12 +4,16 @@
   import SettingsView from './components/SettingsView.svelte'
   import TitleBar from './components/TitleBar.svelte'
   import Tooltip from './components/Tooltip.svelte'
+  import DashboardModal from './components/DashboardModal.svelte'
+  import { layout } from './lib/layout.svelte'
   import Modal from './components/Modal.svelte'
   import { guard } from './lib/guard.svelte'
-  import { refreshAll, refreshOnFocus } from './lib/store.svelte'
+  import { refreshOnFocus, loadMissing } from './lib/store.svelte'
   import { views } from './lib/views.svelte'
 
-  $effect(() => { views.load(); refreshAll(); return refreshOnFocus() })
+  // le impostazioni dicono quali card/moduli servono; i dati si caricano al primo bisogno (avvio, card aggiunta, modulo riacceso)
+  $effect(() => { views.load(); return refreshOnFocus() })
+  $effect(() => { loadMissing() })
   let page = $state<'dashboard' | 'settings'>('dashboard')
   // uscendo dalle impostazioni con modifiche non salvate si chiede conferma
   let pending = $state<(() => void) | null>(null)
@@ -41,6 +45,8 @@
     {/if}
   </div>
 </div>
+
+{#if layout.dialog}<DashboardModal id={layout.dialog} onclose={() => (layout.dialog = null)} />{/if}
 
 {#if pending}
   <Modal title="Modifiche non salvate" onclose={() => (pending = null)}>

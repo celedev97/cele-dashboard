@@ -102,6 +102,96 @@ export interface PullRequests {
   reviewRequested: PullRequest[]
 }
 
+export interface TrelloLabel {
+  id: string
+  name: string
+  color: string
+}
+
+export interface TrelloMember {
+  id: string
+  username: string
+  fullName: string
+}
+
+export interface TrelloList {
+  id: string
+  name: string
+  pos: number
+}
+
+export interface TrelloBoard {
+  id: string
+  name: string
+  url: string
+  lists: TrelloList[]
+  labels: TrelloLabel[]
+  members: TrelloMember[]
+}
+
+export interface TrelloCard {
+  id: string
+  name: string
+  desc: string
+  url: string
+  board: string
+  boardId: string
+  list: string
+  listId: string
+  /** posizione della lista nella board, per ordinare i gruppi */
+  listPos: number
+  labels: TrelloLabel[]
+  /** username Trello dei membri assegnati */
+  members: string[]
+  /** nomi completi, nello stesso ordine di members */
+  memberNames: string[]
+  memberIds: string[]
+  /** ISO, null se senza scadenza */
+  due: string | null
+  dueComplete: boolean
+  updatedAt: string
+  checkTotal: number
+  checkDone: number
+}
+
+export interface TrelloData {
+  me: { username: string; fullName: string }
+  boards: TrelloBoard[]
+  cards: TrelloCard[]
+}
+
+export interface TrelloCheckItem {
+  id: string
+  name: string
+  done: boolean
+}
+
+export interface TrelloChecklist {
+  id: string
+  name: string
+  items: TrelloCheckItem[]
+}
+
+/** Modifica di una card: solo i campi presenti cambiano (due: null = toglie la scadenza). Cambiando board servono idBoard e idList. */
+export interface TrelloCardUpdate {
+  id: string
+  name?: string
+  desc?: string
+  idList?: string
+  idBoard?: string
+  due?: string | null
+  dueComplete?: boolean
+  idLabels?: string[]
+  idMembers?: string[]
+}
+
+export type TrelloChecklistOp =
+  | { kind: 'toggleItem'; cardId: string; itemId: string; done: boolean }
+  | { kind: 'addItem'; cardId: string; checklistId: string; name: string }
+  | { kind: 'deleteItem'; cardId: string; checklistId: string; itemId: string }
+  | { kind: 'addList'; cardId: string; name: string }
+  | { kind: 'deleteList'; cardId: string; checklistId: string }
+
 /** Risultato di una sezione: dati oppure errore (una sezione che fallisce non blocca le altre). */
 export type Section<T> = { ok: true; data: T } | { ok: false; error: string }
 
@@ -109,16 +199,41 @@ export interface DashboardApi {
   jira: () => Promise<Section<JiraIssue[]>>
   toggl: () => Promise<Section<TogglToday>>
   prs: () => Promise<Section<PullRequests>>
+  forgejoPrs: () => Promise<Section<PullRequests>>
+  trello: () => Promise<Section<TrelloData>>
+  trelloChecklists: (cardId: string) => Promise<Section<TrelloChecklist[]>>
+  trelloUpdateCard: (input: TrelloCardUpdate) => Promise<Section<null>>
+  trelloCreateCard: (listId: string, name: string, memberId?: string) => Promise<Section<null>>
+  trelloChecklistOp: (op: TrelloChecklistOp) => Promise<Section<TrelloChecklist[]>>
   openExternal: (url: string) => Promise<void>
   togglMeta: (force: boolean) => Promise<Section<TogglMeta>>
   togglCreate: (input: TogglCreateInput) => Promise<Section<TogglEntry>>
   togglUpdate: (input: TogglUpdateInput) => Promise<Section<TogglEntry>>
   getSettings: () => Promise<Settings>
   saveSettings: (settings: Settings) => Promise<Section<Settings>>
+  getCredentials: () => Promise<CredentialsInfo>
+  saveCredentials: (c: CredentialsInput) => Promise<Section<CredentialsInfo>>
   pickFolder: () => Promise<string | null>
   openInClaude: (issue: ClaudeIssueRef) => Promise<Section<null>>
   openPrInClaude: (pr: ClaudePrRef) => Promise<Section<null>>
 }
+
+/** Credenziali di un modulo come le vede il renderer: i token non escono mai dal main, solo se sono impostati. */
+export interface ModuleCredentials {
+  /** valori dei campi non segreti */
+  values: Record<string, string>
+  /** per i campi segreti: impostato si/no */
+  secretSet: Record<string, boolean>
+}
+
+export interface CredentialsInfo {
+  modules: Record<string, ModuleCredentials>
+  /** true = token cifrati con DPAPI, false = salvati in chiaro */
+  encrypted: boolean
+}
+
+/** modulo -> campo -> valore. Per i campi segreti: undefined = invariato, null = rimuovi, stringa = nuovo valore. */
+export type CredentialsInput = Record<string, Record<string, string | null | undefined>>
 
 /** Regola per progetto Jira (prefisso della chiave, es. MGWD). Campo vuoto = usa il default. */
 export interface ProjectRule {
@@ -160,12 +275,31 @@ export interface TogglSettings {
   defaultMinutes: number
 }
 
-export type CardId = 'jira' | 'prMine' | 'prReview'
+/** Istanza di card sulla dashboard: ce ne possono essere piu' dello stesso tipo, ognuna con la sua config. */
+export interface CardInstance {
+  id: string
+  /** tipo dichiarato da un modulo (shared/modules.ts), es. "jira.issues" */
+  type: string
+  config: Record<string, unknown>
+}
+export type CardId = string
 /** Una riga della dashboard: una card a tutta larghezza oppure due colonne di card */
 export type LayoutSegment = { full: CardId } | { cols: [CardId[], CardId[]] }
 
-export interface Settings {
+/** Una dashboard: nome, icona e disposizione delle sue card (le card stanno in Settings.cards, ognuna in una sola dashboard). */
+export interface DashboardDef {
+  id: string
+  name: string
+  icon: string
   layout: LayoutSegment[]
+}
+
+export interface Settings {
+  /** modulo -> attivo (assente = attivo). Un modulo spento non scarica dati e le sue card sono segnaposto. */
+  modules: Record<string, boolean>
+  cards: CardInstance[]
+  /** almeno una, sempre */
+  dashboards: DashboardDef[]
   toggl: TogglSettings
   claude: ClaudeSettings
   jiraViews: JiraView[]

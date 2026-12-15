@@ -1,9 +1,26 @@
 <script lang="ts">
   import { jira as s } from '../lib/store.svelte'
-  import { views, filterByView, baseIssues } from '../lib/views.svelte'
+  import { views, filterByView, baseIssues, hiddenFor } from '../lib/views.svelte'
+  import { layout } from '../lib/layout.svelte'
   import { statusColors } from '../lib/badge'
   import Panel from './Panel.svelte'
   import ClaudeButton from './ClaudeButton.svelte'
+
+  let { cardId = '' }: { cardId?: string } = $props()
+
+  // la vista e' una scelta di questa card (salvata nella sua config); i chip di stato sono solo temporanei
+  // viste mostrate in questa card: quelle spuntate nelle sue opzioni (nessuna = tutte)
+  const shown = $derived.by(() => {
+    const ids = layout.list(cardId, 'viewIds')
+    const l = views.list.filter((v) => ids.includes(v.id))
+    return l.length ? l : views.list
+  })
+  const active = $derived(shown.find((v) => v.id === layout.config<string>(cardId, 'viewId')) ?? shown[0] ?? null)
+  let override = $state<string[] | null>(null)
+  function pick(id: string): void {
+    override = null
+    layout.setConfig(cardId, 'viewId', id)
+  }
 
   function dragStart(e: DragEvent, key: string, summary: string): void {
     e.dataTransfer?.setData('application/x-jira', JSON.stringify({ key, summary }))
@@ -18,25 +35,42 @@
 
   // chip: stati presenti nei progetti della vista (con le esclusioni correnti applicate sopra)
   const chips = $derived.by(() => {
-    const v = views.active
+    const v = active
     const base = v ? baseIssues(s.data ?? [], v) : (s.data ?? [])
     const counts = new Map<string, { n: number; cat: string }>()
     for (const i of base) counts.set(i.status, { n: (counts.get(i.status)?.n ?? 0) + 1, cat: i.statusCategory })
     return [...counts].sort((a, b) => a[0].localeCompare(b[0]))
   })
-  const hidden = $derived(views.hidden(s.data ?? []))
-  const visible = $derived(views.active ? filterByView(s.data ?? [], views.active, hidden) : (s.data ?? []))
+  const hidden = $derived(override ? new Set(override.map((x) => x.toLowerCase())) : active ? hiddenFor(active, s.data ?? []) : new Set<string>())
+  const visible = $derived(active ? filterByView(s.data ?? [], active, hidden) : (s.data ?? []))
+  function toggleStatus(status: string): void {
+    const set = new Set(hidden)
+    const k = status.toLowerCase()
+    if (set.has(k)) set.delete(k)
+    else set.add(k)
+    override = [...set]
+  }
 </script>
 
-<Panel title="Jira{views.active ? ` · ${views.active.name}` : ''}{views.active?.changedThisWeek ? ' · stato cambiato questa settimana' : ''}{s.data ? ` (${visible.length}/${s.data.length})` : ''}" loading={s.loading} error={s.error} onrefresh={s.refresh}>
+<Panel title="{layout.heading(cardId, 'Jira')}{s.data ? ` (${visible.length}/${s.data.length})` : ''}" loading={s.loading} error={s.error} onrefresh={s.refresh}>
+  {#if shown.length > 1}
+    <div class="tabs" role="tablist" aria-label="Viste Jira">
+      {#each shown as v (v.id)}
+        <button role="tab" aria-selected={active?.id === v.id} class="tab" class:on={active?.id === v.id} onclick={() => pick(v.id)}
+          title={v.changedThisWeek ? `${v.name}: stato cambiato questa settimana` : v.name}>
+          {#if v.icon}<span class="ic">{v.icon}</span>{/if}{v.name}<b>{s.data ? filterByView(s.data, v).length : ''}</b>
+        </button>
+      {/each}
+    </div>
+  {/if}
   {#if chips.length}
     <div class="filters" title="Clic su uno stato per escluderlo o includerlo">
       {#each chips as [status, c] (status)}
         {@const col = statusColors(status, c.cat)}
         {@const off = hidden.has(status.toLowerCase())}
-        <button class="chip" class:off style={off ? '' : `background:${col.bg};color:${col.fg};border-color:transparent`} onclick={() => views.toggleStatus(status, s.data ?? [])}>{status} <b>{c.n}</b></button>
+        <button class="chip" class:off style={off ? '' : `background:${col.bg};color:${col.fg};border-color:transparent`} onclick={() => toggleStatus(status)}>{status} <b>{c.n}</b></button>
       {/each}
-      {#if views.overridden}<button class="link reset" onclick={() => views.resetOverride()}>ripristina vista</button>{/if}
+      {#if override}<button class="link reset" onclick={() => (override = null)}>ripristina vista</button>{/if}
     </div>
   {/if}
   {#if claudeError}<p class="err">{claudeError}</p>{/if}
@@ -56,6 +90,11 @@
 </Panel>
 
 <style>
+  .tabs { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 10px; border-bottom: 1px solid var(--border); }
+  .tab { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 5px 10px; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; margin-bottom: -1px; }
+  .tab:hover { color: var(--text); }
+  .tab.on { color: var(--text); border-bottom-color: var(--accent); }
+  .tab b { font-weight: 500; font-size: 12px; opacity: .65; }
   .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
   .chip { border-radius: 999px; font-size: 12px; padding: 1px 10px; }
   .chip b { font-weight: 500; opacity: .7; margin-left: 2px; }

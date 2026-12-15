@@ -1,6 +1,6 @@
 import { shell } from 'electron'
 import type { ClaudeIssueRef, ClaudePrRef } from '../../shared/types'
-import { requireEnv } from '../env'
+import { getCredential } from '../credentials'
 import { loadSettings } from '../settings'
 
 const KEY_RE = /^([A-Z][A-Z0-9_]*)-\d+$/
@@ -14,7 +14,7 @@ export async function openInClaude(issue: ClaudeIssueRef): Promise<void> {
   if (!m) throw new Error(`Chiave Jira non valida: ${issue.key}`)
   const { claude } = loadSettings()
   const rule = claude.projects.find((p) => p.key === m[1])
-  const url = `${requireEnv('JIRA_BASE_URL').replace(/\/$/, '')}/browse/${issue.key}`
+  const url = `${getCredential('jira', 'baseUrl').replace(/\/$/, '')}/browse/${issue.key}`
   const template = issue.template?.trim() || rule?.prompt.trim() || claude.defaultPrompt
   const prompt = template
     .replaceAll('{key}', issue.key)

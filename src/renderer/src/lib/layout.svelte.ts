@@ -1,7 +1,8 @@
-import type { CardId, LayoutSegment } from '@shared/types'
+import type { CardId, CardInstance, DashboardDef, LayoutSegment } from '@shared/types'
+import { DEFAULT_CARDS, DEFAULT_LAYOUT, cardType } from '@shared/modules'
 import { views } from './views.svelte'
 
-export const DEFAULT_LAYOUT: LayoutSegment[] = [{ cols: [['jira', 'prReview'], ['prMine']] }]
+export { DEFAULT_LAYOUT }
 
 export type Dest =
   | { kind: 'before' | 'after'; target: CardId } // accanto a una card (stessa colonna, o a tutta larghezza se il bersaglio lo e')
@@ -69,21 +70,133 @@ export function toggleWide(layout: LayoutSegment[], id: CardId): LayoutSegment[]
   return finish(w)
 }
 
+/** Toglie una card dal layout (le righe rimaste vuote spariscono). */
+export function removeFromLayout(layout: LayoutSegment[], id: CardId): LayoutSegment[] {
+  return finish(clone(layout).map((s) => (isFull(s) ? (s.full === id ? { full: null } : s) : { cols: [s.cols[0].filter((x) => x !== id), s.cols[1].filter((x) => x !== id)] as [CardId[], CardId[]] })))
+}
+
+/** Aggiunge una card in fondo: a tutta larghezza, oppure nella colonna piu' corta dell'ultima riga a due colonne. */
+export function appendToLayout(layout: LayoutSegment[], id: CardId, wide: boolean): LayoutSegment[] {
+  const w = clone(layout)
+  const last = w[w.length - 1]
+  if (!wide && last && !isFull(last)) last.cols[last.cols[1].length < last.cols[0].length ? 1 : 0].push(id)
+  else w.push(wide ? { full: id } : { cols: [[id], []] })
+  return finish(w)
+}
+
 let editing = $state(false)
+let counter = 0
+let activeId = $state(localStorage.getItem('dashboard.active') ?? '')
+/** null = dialogo chiuso; 'new' = nuova dashboard; altrimenti l'id della dashboard da modificare */
+let dashDialog = $state<string | null>(null)
+
+const uid = (prefix: string): string => `${prefix}-${Date.now().toString(36)}${counter++}`
+const idsOf = (segs: LayoutSegment[]): CardId[] => segs.flatMap((s) => ('full' in s ? [s.full] : [...s.cols[0], ...s.cols[1]]))
 
 export const layout = {
   get editing() { return editing },
   set editing(v: boolean) { editing = v },
-  get segments(): LayoutSegment[] { return views.settings?.layout?.length ? views.settings.layout : DEFAULT_LAYOUT },
+  get cards(): CardInstance[] { return views.settings?.cards ?? DEFAULT_CARDS },
+  get dashboards(): DashboardDef[] { return views.settings?.dashboards ?? [] },
+  /** la dashboard mostrata: quella scelta se esiste ancora, altrimenti la prima */
+  get active(): DashboardDef | undefined { return this.dashboards.find((d) => d.id === activeId) ?? this.dashboards[0] },
+  get dialog() { return dashDialog },
+  set dialog(v: string | null) { dashDialog = v },
+  get segments(): LayoutSegment[] { return this.active?.layout ?? (views.settings ? [] : DEFAULT_LAYOUT) },
+  /** card della dashboard mostrata (sono le sole che scaricano dati) */
+  get shownCards(): CardInstance[] {
+    const ids = new Set(idsOf(this.segments))
+    return this.cards.filter((c) => ids.has(c.id))
+  },
+  activate(id: string): void {
+    activeId = id
+    localStorage.setItem('dashboard.active', id)
+    editing = false
+  },
+  /** nuova dashboard vuota, subito attiva */
+  addDashboard(name: string, icon: string): void {
+    const id = uid('dash')
+    void this.save({ dashboards: [...this.dashboards, { id, name: name.trim() || 'Dashboard', icon, layout: [] }] })
+    this.activate(id)
+  },
+  updateDashboard(id: string, name: string, icon: string): void {
+    void this.save({ dashboards: this.dashboards.map((d) => (d.id === id ? { ...d, name: name.trim() || d.name, icon } : d)) })
+  },
+  /** mai l'ultima; porta con se le sue card */
+  removeDashboard(id: string): void {
+    if (this.dashboards.length < 2) return
+    const gone = this.dashboards.find((d) => d.id === id)
+    if (!gone) return
+    const drop = new Set(idsOf(gone.layout))
+    const rest = this.dashboards.filter((d) => d.id !== id)
+    if (activeId === id) this.activate(rest[0].id)
+    void this.save({ dashboards: rest, cards: this.cards.filter((c) => !drop.has(c.id)) })
+  },
+  moveDashboard(id: string, dir: -1 | 1): void {
+    const l = [...this.dashboards]
+    const i = l.findIndex((d) => d.id === id)
+    const j = i + dir
+    if (i < 0 || j < 0 || j >= l.length) return
+    ;[l[i], l[j]] = [l[j], l[i]]
+    void this.save({ dashboards: l })
+  },
+  card(id: CardId): CardInstance | undefined { return this.cards.find((c) => c.id === id) },
+  /** nome mostrato: quello del tipo, con #n se ci sono piu' card dello stesso tipo */
+  title(id: CardId): string {
+    const c = this.card(id)
+    if (!c) return id
+    const same = this.cards.filter((x) => x.type === c.type)
+    const n = same.indexOf(c) + 1
+    return (cardType(c.type)?.name ?? c.type) + (same.length > 1 ? ` #${n}` : '')
+  },
   /** applica subito (ottimistico) e salva nelle impostazioni */
-  async apply(next: LayoutSegment[]): Promise<void> {
+  async save(patch: { layout?: LayoutSegment[]; cards?: CardInstance[]; dashboards?: DashboardDef[] }): Promise<void> {
     const s = views.settings
     if (!s) return
-    s.layout = next
+    if (patch.dashboards) s.dashboards = patch.dashboards
+    if (patch.layout) {
+      const a = this.active
+      if (a) s.dashboards = s.dashboards.map((d) => (d.id === a.id ? { ...d, layout: patch.layout! } : d))
+    }
+    if (patch.cards) s.cards = patch.cards
     const res = await window.api.saveSettings($state.snapshot(s))
-    if (!res.ok) console.error('Layout non salvato:', res.error)
+    if (!res.ok) console.error('Dashboard non salvata:', res.error)
   },
+  apply(next: LayoutSegment[]): Promise<void> { return this.save({ layout: next }) },
   move(id: CardId, dest: Dest): void { void this.apply(moveCard(this.segments, id, dest)) },
   toggle(id: CardId): void { void this.apply(toggleWide(this.segments, id)) },
-  reset(): void { void this.apply(structuredClone(DEFAULT_LAYOUT)) }
+  add(type: string): void {
+    const t = cardType(type)
+    if (!t) return
+    const id = `${type.replace(/[^a-z0-9]/gi, '-')}-${Date.now().toString(36)}${counter++}`
+    void this.save({ cards: [...this.cards, { id, type, config: {} }], layout: appendToLayout(this.segments, id, !!t.wide) })
+  },
+  remove(id: CardId): void {
+    void this.save({ cards: this.cards.filter((c) => c.id !== id), layout: removeFromLayout(this.segments, id) })
+  },
+  /** config di una card (es. la vista Jira scelta), salvata nelle impostazioni */
+  config<T = unknown>(id: CardId, key: string): T | undefined { return this.card(id)?.config[key] as T | undefined },
+  setConfig(id: CardId, key: string, value: unknown): void { this.setConfigs(id, { [key]: value }) },
+  setConfigs(id: CardId, patch: Record<string, unknown>): void {
+    void this.save({ cards: this.cards.map((c) => (c.id === id ? { ...c, config: { ...c.config, ...patch } } : c)) })
+  },
+  /** titolo personalizzato della card, altrimenti quello standard */
+  heading(id: CardId, fallback: string): string {
+    const t = this.config<string>(id, 'title')
+    return typeof t === 'string' && t.trim() ? t.trim() : fallback
+  },
+  list(id: CardId, key: string): string[] {
+    const v = this.config<unknown>(id, key)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  },
+  /** riporta la dashboard mostrata alle card di default (le sue card attuali sono tolte; le altre dashboard non cambiano) */
+  reset(): void {
+    const drop = new Set(idsOf(this.segments))
+    const keep = this.cards.filter((c) => !drop.has(c.id))
+    const taken = new Set(keep.map((c) => c.id))
+    const map = new Map(DEFAULT_CARDS.map((c) => [c.id, taken.has(c.id) ? uid(c.id) : c.id]))
+    const cards = [...keep, ...DEFAULT_CARDS.map((c) => ({ id: map.get(c.id)!, type: c.type, config: structuredClone(c.config) }))]
+    const next: LayoutSegment[] = DEFAULT_LAYOUT.map((s) => ('full' in s ? { full: map.get(s.full)! } : { cols: [s.cols[0].map((x) => map.get(x)!), s.cols[1].map((x) => map.get(x)!)] as [CardId[], CardId[]] }))
+    void this.save({ cards, layout: next })
+  }
 }

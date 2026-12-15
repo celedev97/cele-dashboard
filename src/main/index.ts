@@ -5,8 +5,11 @@ import { loadEnv } from './env'
 import { fetchJiraIssues } from './services/jira'
 import { fetchTogglToday, fetchTogglMeta, createTogglEntry, updateTogglEntry } from './services/toggl'
 import { fetchPullRequests } from './services/github'
+import { fetchForgejoPrs } from './services/forgejo'
+import { fetchTrello, trelloChecklists, updateTrelloCard, createTrelloCard, trelloChecklistOp } from './services/trello'
 import { openInClaude, openPrInClaude } from './services/claude'
 import { loadSettings, saveSettings } from './settings'
+import { credentialsInfo, saveCredentials, migrateFromEnv } from './credentials'
 
 async function wrap<T>(fn: () => Promise<T>): Promise<Section<T>> {
   try {
@@ -19,6 +22,8 @@ async function wrap<T>(fn: () => Promise<T>): Promise<Section<T>> {
 function registerIpc(): void {
   ipcMain.handle('settings:get', () => loadSettings())
   ipcMain.handle('settings:save', (_e, s) => wrap(async () => saveSettings(s)))
+  ipcMain.handle('credentials:get', () => credentialsInfo())
+  ipcMain.handle('credentials:save', (_e, c) => wrap(async () => saveCredentials(c)))
   ipcMain.handle('pick-folder', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
     return r.canceled ? null : r.filePaths[0]
@@ -28,6 +33,12 @@ function registerIpc(): void {
   ipcMain.handle('jira', () => wrap(fetchJiraIssues))
   ipcMain.handle('toggl', () => wrap(fetchTogglToday))
   ipcMain.handle('prs', () => wrap(fetchPullRequests))
+  ipcMain.handle('forgejo:prs', () => wrap(fetchForgejoPrs))
+  ipcMain.handle('trello', () => wrap(fetchTrello))
+  ipcMain.handle('trello:checklists', (_e, id) => wrap(() => trelloChecklists(id)))
+  ipcMain.handle('trello:update', (_e, i) => wrap(async () => { await updateTrelloCard(i); return null }))
+  ipcMain.handle('trello:create', (_e, l, n, m) => wrap(async () => { await createTrelloCard(l, n, m); return null }))
+  ipcMain.handle('trello:checklist-op', (_e, op) => wrap(() => trelloChecklistOp(op)))
   ipcMain.handle('toggl:meta', (_e, force) => wrap(() => fetchTogglMeta(force === true)))
   ipcMain.handle('toggl:create', (_e, input) => wrap(() => createTogglEntry(input)))
   ipcMain.handle('toggl:update', (_e, input) => wrap(() => updateTogglEntry(input)))
@@ -57,6 +68,7 @@ function createWindow(): void {
 
 app.whenReady().then(() => {
   loadEnv()
+  migrateFromEnv()
   registerIpc()
   createWindow()
 })

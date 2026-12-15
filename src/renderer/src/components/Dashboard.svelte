@@ -1,13 +1,15 @@
 <script lang="ts">
   import type { CardId } from '@shared/types'
+  import { MODULES } from '@shared/modules'
   import { layout, type Dest } from '../lib/layout.svelte'
-  import TogglBar from './TogglBar.svelte'
-  import JiraPanel from './JiraPanel.svelte'
-  import PrMinePanel from './PrMinePanel.svelte'
-  import PrReviewPanel from './PrReviewPanel.svelte'
+  import { CARD_COMPONENTS } from '../modules/cards'
+  import { cardEnabled, moduleEnabled, moduleName } from '../lib/modules.svelte'
+  import { cardType } from '@shared/modules'
+  import Modal from './Modal.svelte'
+  import CardConfigModal from './CardConfigModal.svelte'
 
-  const CARDS = { jira: JiraPanel, prMine: PrMinePanel, prReview: PrReviewPanel }
-  const NAMES: Record<CardId, string> = { jira: 'Jira', prMine: 'Mie PR', prReview: 'Review richieste' }
+  let adding = $state(false)
+  let configuring = $state<string | null>(null)
 
   let dragging = $state<CardId | null>(null)
   let over = $state('') // chiave della zona di rilascio evidenziata
@@ -35,12 +37,12 @@
 </script>
 
 <div class="dash">
-  <TogglBar />
-
   {#if layout.editing}
     <div class="editbar">
-      <span>✎ Modifica layout: trascina le card per spostarle, <b>⤢</b> per la larghezza intera. Si salva da solo.</span>
+      <span>✎ <b>{layout.active?.name}</b>: trascina le card per spostarle, <b>⤢</b> per la larghezza intera, <b>✕</b> per toglierle. Si salva da solo.</span>
       <span class="grow"></span>
+      <button onclick={() => (layout.dialog = layout.active?.id ?? null)}>Dashboard...</button>
+      <button onclick={() => (adding = true)}>+ Aggiungi card</button>
       <button onclick={() => layout.reset()}>Ripristina</button>
       <button class="primary" onclick={() => (layout.editing = false)}>Fine</button>
     </div>
@@ -57,7 +59,7 @@
     {/snippet}
 
     {#snippet card(id: CardId)}
-      {@const C = CARDS[id]}
+      {@const C = CARD_COMPONENTS[layout.card(id)?.type ?? '']}
       <div class="card" class:edit={layout.editing} class:drag={dragging === id}
         class:before={over === `${id}:before`} class:after={over === `${id}:after`}
         role="presentation" draggable={layout.editing}
@@ -67,22 +69,27 @@
         ondrop={(e) => drop(e, cardDest(e, id))}>
         {#if layout.editing}
           <div class="chrome">
-            <span class="grip" aria-hidden="true">⠿</span><b>{NAMES[id]}</b>
+            <span class="grip" aria-hidden="true">⠿</span><b>{layout.title(id)}</b>
             <span class="grow"></span>
+            {#if cardType(layout.card(id)?.type ?? '')?.configFields?.length}<button onclick={() => (configuring = id)} title="Opzioni della card" aria-label="Opzioni di {layout.title(id)}">⚙</button>{/if}
             <button onclick={() => layout.toggle(id)} title="Alterna larghezza intera / colonna" aria-label="Alterna larghezza intera o colonna">⤢</button>
+            <button class="rm" onclick={() => layout.remove(id)} title="Rimuovi dalla dashboard" aria-label="Rimuovi {layout.title(id)} dalla dashboard">✕</button>
           </div>
         {/if}
-        <div class="body" class:inert={layout.editing}><C /></div>
+        <div class="body" class:inert={layout.editing}>{#if !C}<p class="unknown">Card di tipo sconosciuto</p>{:else if cardEnabled(layout.card(id)?.type ?? '')}<C cardId={id} />{:else}<div class="off">Modulo {moduleName(layout.card(id)?.type ?? '')} disattivato: riattivalo in Impostazioni > Moduli.</div>{/if}</div>
       </div>
     {/snippet}
 
+    {#if !segs.length}
+      <div class="empty big">Nessuna card. {#if layout.editing}Usa "+ Aggiungi card".{:else}Attiva "Modifica layout" nella sidebar per aggiungerne.{/if}</div>
+    {/if}
     {@render gap(0)}
     {#each segs as seg, i (i)}
       {#if 'full' in seg}
         {@render card(seg.full)}
       {:else}
         {@const single = seg.cols[0].length === 0 || seg.cols[1].length === 0}
-        <div class="cols" class:single>
+        <div class="cols" class:single class:stretch={i < segs.length - 1}>
           {#each [0, 1] as const as c (c)}
             {#if seg.cols[c].length || layout.editing}
               <div class="col" class:hot={over === `col${i}-${c}`} role="presentation"
@@ -99,16 +106,49 @@
   </div>
 </div>
 
+{#if configuring}<CardConfigModal cardId={configuring} onclose={() => (configuring = null)} />{/if}
+
+{#if adding}
+  <Modal title="Aggiungi card" onclose={() => (adding = false)}>
+    <div class="catalog">
+      {#each MODULES.filter((x) => moduleEnabled(x.id)) as m (m.id)}
+        <div class="mod"><span>{m.icon}</span> {m.name}</div>
+        {#each m.cards as t (t.type)}
+          {@const n = layout.cards.filter((c) => c.type === t.type).length}
+          <button class="opt" onclick={() => { layout.add(t.type); adding = false }}>
+            <b>{t.name}</b>{#if n}<small>{n} gia' presente{n > 1 ? 'i' : ''}</small>{/if}
+            <span>{t.description}</span>
+          </button>
+        {/each}
+      {/each}
+    </div>
+  </Modal>
+{/if}
+
 <style>
+  .catalog { display: flex; flex-direction: column; gap: 6px; min-width: 380px; max-width: 520px; }
+  .mod { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-top: 8px; }
+  .opt { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; }
+  .opt span { color: var(--muted); font-size: 12px; }
+  .opt small { color: var(--muted); font-weight: normal; margin-left: 8px; }
+  .rm:hover { border-color: var(--bad); color: var(--bad); }
+  .off { background: var(--panel); border: 1px dashed var(--border); border-radius: 10px; padding: 14px; color: var(--muted); font-size: 13px; }
+  .unknown { color: var(--muted); padding: 12px; }
+  .big { padding: 40px; }
   .dash { display: flex; flex-direction: column; gap: 12px; padding: 14px; min-height: 100%; }
   .flow { display: flex; flex-direction: column; gap: 12px; }
   .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
   .cols.single { grid-template-columns: 1fr; }
+  /* con altre card sotto, le due colonne arrivano alla stessa altezza: l'ultima card di ogni colonna si allunga */
+  .cols.stretch { align-items: stretch; }
+  .cols.stretch .col > :global(.card:last-child) { flex: 1; }
   .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 40px; border-radius: 10px; }
   .editbar { display: flex; gap: 8px; align-items: center; background: #1e2433; border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
   .primary { border-color: var(--accent); }
   .grow { flex: 1; }
-  .card { position: relative; border-radius: 10px; }
+  .card { position: relative; border-radius: 10px; display: flex; flex-direction: column; }
+  .body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .body > :global(section) { flex: 1; }
   .card.edit { outline: 1px dashed var(--muted); outline-offset: 2px; cursor: grab; }
   .card.drag { opacity: .4; }
   .card.before::before, .card.after::after { content: ''; position: absolute; left: 0; right: 0; height: 4px; background: var(--accent); border-radius: 2px; z-index: 5; }

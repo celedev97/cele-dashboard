@@ -7,6 +7,8 @@
   import EntryEditModal from './EntryEditModal.svelte'
   import TogglStats from './TogglStats.svelte'
 
+  let { cardId = '' }: { cardId?: string } = $props()
+
   const STEP_MS = 5 * 60_000
   const ZOOMS = [80, 110, 140, 180]
   const MOVE_THRESHOLD_PX = 3

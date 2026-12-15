@@ -7,9 +7,3 @@ export function loadEnv(): void {
   dotenv.config({ path: join(app.getAppPath(), '.env') })
   dotenv.config({ path: join(process.cwd(), '.env') })
 }
-
-export function requireEnv(name: string): string {
-  const v = process.env[name]
-  if (!v) throw new Error(`Variabile ${name} mancante nel .env`)
-  return v
-}

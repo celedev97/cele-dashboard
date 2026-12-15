@@ -5,7 +5,7 @@ import type {
   TogglToday,
   TogglUpdateInput
 } from '../../shared/types'
-import { requireEnv } from '../env'
+import { getCredential } from '../credentials'
 
 const BASE = 'https://api.track.toggl.com/api/v9'
 
@@ -22,7 +22,7 @@ interface RawEntry {
 }
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const auth = Buffer.from(`${requireEnv('TOGGL_API_TOKEN')}:api_token`).toString('base64')
+  const auth = Buffer.from(`${getCredential('toggl', 'token')}:api_token`).toString('base64')
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },

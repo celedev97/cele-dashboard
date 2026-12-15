@@ -1,9 +1,10 @@
 <script lang="ts">
-  import type { Settings } from '@shared/types'
+  import type { CredentialsInfo, CredentialsInput, Settings } from '@shared/types'
+  import { MODULES } from '@shared/modules'
   import MultiPick from './MultiPick.svelte'
   import ProjectSelect from './ProjectSelect.svelte'
   import { views } from '../lib/views.svelte'
-  import { jira, togglMeta } from '../lib/store.svelte'
+  import { jira, prs, forgejoPrs, trello, toggl, togglMeta } from '../lib/store.svelte'
   import { guard } from '../lib/guard.svelte'
   let { onclose }: { onclose: () => void } = $props()
 
@@ -13,10 +14,15 @@
   interface MapRow { key: string; projectId: string }
   let tmap = $state<MapRow[]>([])
   let msg = $state('')
+  // credenziali per modulo (generate dai campi dichiarati in shared/modules.ts): i segreti non tornano mai dal main;
+  // campo vuoto = invariato, "Rimuovi" (drop) = cancella
+  let cf = $state<Record<string, Record<string, string>>>({})
+  let drop = $state<Record<string, boolean>>({})
+  let credInfo = $state<CredentialsInfo | null>(null)
   const EMOJIS = ['📋', '✅', '🔥', '🚧', '👀', '🐛', '⭐', '📌', '🔎', '🗓', '⏳', '🚀', '💡', '🧪', '📦', '🎯', '🗂', '🏁', '🛠', '💬']
   let openIcon = $state<string | null>(null)
   let baseline = $state('')
-  const signature = (): string => JSON.stringify($state.snapshot({ form, vf, tmap }))
+  const signature = (): string => JSON.stringify($state.snapshot({ form, vf, tmap, cf }))
   const dirty = $derived(form !== null && signature() !== baseline)
   $effect(() => { guard.dirty = dirty; if (dirty) msg = '' })
   $effect(() => { guard.save = save; return () => { guard.dirty = false; guard.save = null } })
@@ -25,20 +31,26 @@
   const knownProjects = $derived([...new Set((jira.data ?? []).map((i) => i.project))].sort())
 
   function load(s: Settings): void {
+    s.modules ??= {}
     form = s
     tmap = Object.entries(s.toggl.projectByJiraKey).map(([key, id]) => ({ key, projectId: String(id) }))
     vf = s.jiraViews.map((v) => ({ id: v.id, name: v.name, mode: v.mode, statuses: [...v.statuses], projects: [...v.projects], changedThisWeek: v.changedThisWeek, icon: v.icon }))
     baseline = signature()
   }
-  $effect(() => { window.api.getSettings().then(load) })
+  function loadCreds(c: CredentialsInfo): void {
+    credInfo = c
+    cf = Object.fromEntries(MODULES.map((m) => [m.id, Object.fromEntries(m.fields.map((f) => [f.key, f.secret ? '' : (c.modules[m.id]?.values[f.key] ?? '')]))]))
+    drop = {}
+  }
+  $effect(() => { Promise.all([window.api.getSettings(), window.api.getCredentials()]).then(([s, c]) => { loadCreds(c); load(s) }) })
 
   async function browse(current: string, set: (v: string) => void): Promise<void> {
     const f = await window.api.pickFolder()
     if (f) set(f)
     else set(current)
   }
-  type Tab = 'jira' | 'toggl' | 'claude'
-  const TABS: { id: Tab; label: string }[] = [{ id: 'jira', label: 'Viste Jira' }, { id: 'toggl', label: 'Toggl' }, { id: 'claude', label: 'Claude' }]
+  type Tab = 'jira' | 'toggl' | 'claude' | 'cred'
+  const TABS: { id: Tab; label: string }[] = [{ id: 'jira', label: 'Viste Jira' }, { id: 'toggl', label: 'Toggl' }, { id: 'claude', label: 'Claude' }, { id: 'cred', label: 'Moduli' }]
   let tab = $state<Tab>((localStorage.getItem('settings.tab') as Tab) || 'jira')
   $effect(() => { localStorage.setItem('settings.tab', tab) })
 
@@ -50,9 +62,19 @@
       projectByJiraKey: Object.fromEntries(tmap.filter((r) => r.key.trim() && r.projectId).map((r) => [r.key.trim().toUpperCase(), Number(r.projectId)]))
     }
     payload.jiraViews = vf.map((v) => ({ id: v.id, name: v.name, mode: v.mode, statuses: [...v.statuses], projects: [...v.projects], changedThisWeek: v.changedThisWeek, icon: v.icon }))
+    const input: CredentialsInput = {}
+    for (const m of MODULES) {
+      input[m.id] = Object.fromEntries(m.fields.map((f) => [f.key, f.secret ? (drop[`${m.id}.${f.key}`] ? null : cf[m.id]?.[f.key]?.trim() || undefined) : (cf[m.id]?.[f.key] ?? '')]))
+    }
+    const cres = await window.api.saveCredentials(input)
+    if (!cres.ok) { msg = cres.error; return false }
     const res = await window.api.saveSettings(payload)
-    if (res.ok) { load(res.data); views.set(res.data); msg = 'Salvato' } else msg = res.error
-    return res.ok
+    if (!res.ok) { msg = res.error; return false }
+    const credsChanged = JSON.stringify(credInfo) !== JSON.stringify(cres.data) || MODULES.some((m) => m.fields.some((f) => f.secret && cf[m.id]?.[f.key]))
+    loadCreds(cres.data); load(res.data); views.set(res.data); msg = 'Salvato'
+    // con credenziali nuove ricarico subito le sezioni (Toggl: meta compresa, e' un'azione esplicita)
+    if (credsChanged) { jira.refresh(); prs.refresh(); forgejoPrs.refresh(); trello.refresh(); toggl.refresh(); togglMeta.refresh() }
+    return true
   }
 </script>
 
@@ -127,6 +149,35 @@
       <button onclick={() => tmap.push({ key: '', projectId: '' })}>+ Aggiungi associazione</button>
     </section>
 
+    {:else if tab === 'cred'}
+    <section>
+      <p class="hint">
+        Le credenziali restano sul tuo computer, nel processo principale dell'app: l'interfaccia non vede mai i token, solo se sono impostati.
+        {#if credInfo?.encrypted}I token sono cifrati con Windows (legati al tuo utente).{:else}<b>Cifratura di sistema non disponibile: i token sono salvati in chiaro.</b>{/if}
+        Un modulo spento non scarica dati e le sue card restano come segnaposto. Le card si aggiungono dalla dashboard (Modifica layout).
+      </p>
+      {#each MODULES as m (m.id)}
+        <h3 class="mh">{m.icon} {m.name}
+          <label class="on"><input type="checkbox" checked={form.modules[m.id] !== false} onchange={(e) => (form!.modules[m.id] = e.currentTarget.checked)} /> Attivo</label>
+        </h3>
+        <p class="hint">{m.description}</p>
+        {#each m.fields as f (f.key)}
+          {@const dk = `${m.id}.${f.key}`}
+          <label>{f.label}{f.optional ? ' (opzionale)' : ''}
+            {#if f.secret}
+              <div class="row">
+                <input type="password" bind:value={cf[m.id][f.key]} disabled={drop[dk]} autocomplete="new-password"
+                  placeholder={drop[dk] ? 'Verrà rimosso al salvataggio' : credInfo?.modules[m.id]?.secretSet[f.key] ? '•••••••• impostato (scrivi per sostituirlo)' : 'Incolla il token'} />
+                {#if credInfo?.modules[m.id]?.secretSet[f.key]}<button onclick={() => { drop[dk] = !drop[dk]; cf[m.id][f.key] = '' }}>{drop[dk] ? 'Annulla' : 'Rimuovi'}</button>{/if}
+              </div>
+            {:else}
+              <input bind:value={cf[m.id][f.key]} placeholder={f.placeholder ?? ''} autocomplete="off" spellcheck="false" />
+            {/if}
+          </label>
+        {/each}
+      {/each}
+    </section>
+
     {:else}
     <section>
       <h3>Apri in Claude</h3>
@@ -180,6 +231,9 @@
   h3:first-child { margin-top: 0; }
   header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
   .actions { display: flex; gap: 10px; align-items: center; }
+  .mh { display: flex; justify-content: space-between; align-items: center; }
+  .on { display: flex; align-items: center; gap: 6px; margin: 0; text-transform: none; letter-spacing: 0; font-size: 12px; }
+  .on input { width: auto; margin: 0; }
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
   .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px; color: var(--muted); cursor: pointer; font: inherit; }
   .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }

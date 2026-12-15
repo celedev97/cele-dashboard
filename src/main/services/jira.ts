@@ -1,5 +1,5 @@
 import type { JiraIssue } from '../../shared/types'
-import { requireEnv } from '../env'
+import { getCredential, optionalCredential } from '../credentials'
 
 /** Lunedi' di questa settimana (ora locale) come YYYY-MM-DD, per le clausole JQL sullo storico. */
 function mondayIso(): string {
@@ -33,13 +33,13 @@ async function search(ctx: Ctx, jql: string, fields: string[]): Promise<any[]> {
 }
 
 export async function fetchJiraIssues(): Promise<JiraIssue[]> {
-  const base = requireEnv('JIRA_BASE_URL').replace(/\/$/, '')
-  const auth = Buffer.from(`${requireEnv('JIRA_EMAIL')}:${requireEnv('JIRA_API_TOKEN')}`).toString('base64')
+  const base = getCredential('jira', 'baseUrl').replace(/\/$/, '')
+  const auth = Buffer.from(`${getCredential('jira', 'email')}:${getCredential('jira', 'token')}`).toString('base64')
   const ctx: Ctx = { base, headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json', Accept: 'application/json' } }
   const monday = mondayIso()
 
   // Oltre alle issue aperte servono quelle con un cambio di stato questa settimana (anche chiuse), per le viste "fatto".
-  const jql = process.env.JIRA_JQL || `assignee = currentUser() AND (statusCategory != Done OR status CHANGED AFTER "${monday}") ORDER BY updated DESC`
+  const jql = optionalCredential('jira', 'jql') || `assignee = currentUser() AND (statusCategory != Done OR status CHANGED AFTER "${monday}") ORDER BY updated DESC`
   const [issues, changed] = await Promise.all([
     search(ctx, jql, ['summary', 'status', 'priority', 'issuetype', 'project']),
     search(ctx, `assignee = currentUser() AND status CHANGED AFTER "${monday}"`, ['summary'])
