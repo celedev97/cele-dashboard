@@ -1,0 +1,18 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { DashboardApi } from '../shared/types'
+
+const api: DashboardApi = {
+  jira: () => ipcRenderer.invoke('jira'),
+  toggl: () => ipcRenderer.invoke('toggl'),
+  prs: () => ipcRenderer.invoke('prs'),
+  openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  togglMeta: (force) => ipcRenderer.invoke('toggl:meta', force),
+  togglCreate: (input) => ipcRenderer.invoke('toggl:create', input),
+  togglUpdate: (input) => ipcRenderer.invoke('toggl:update', input),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
+  pickFolder: () => ipcRenderer.invoke('pick-folder'),
+  openInClaude: (issue) => ipcRenderer.invoke('claude:open', issue)
+}
+
+contextBridge.exposeInMainWorld('api', api)

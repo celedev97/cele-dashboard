@@ -1,0 +1,119 @@
+import type { TogglEntry } from '@shared/types'
+
+// Giornata da togglare: TARGET_SECONDS nella finestra START_HOUR-END_HOUR.
+export const START_HOUR = 8
+export const END_HOUR = 14
+export const TARGET_SECONDS = 6 * 3600
+const MIN_GAP_MS = 5 * 60_000
+
+export interface WorkdayStatus {
+  expectedSeconds: number
+  behindSeconds: number
+  remainingSeconds: number
+  finished: boolean
+}
+
+export function windowBounds(now: Date): { start: number; end: number } {
+  const s = new Date(now)
+  s.setHours(START_HOUR, 0, 0, 0)
+  const e = new Date(now)
+  e.setHours(END_HOUR, 0, 0, 0)
+  return { start: s.getTime(), end: e.getTime() }
+}
+
+export function workdayStatus(trackedSeconds: number, now: Date): WorkdayStatus {
+  const { start, end } = windowBounds(now)
+  const windowMs = end - start
+  const elapsed = Math.min(Math.max(now.getTime() - start, 0), windowMs)
+  const expectedSeconds = (elapsed / windowMs) * TARGET_SECONDS
+  return {
+    expectedSeconds,
+    behindSeconds: Math.max(0, expectedSeconds - trackedSeconds),
+    remainingSeconds: Math.max(0, TARGET_SECONDS - trackedSeconds),
+    finished: trackedSeconds >= TARGET_SECONDS
+  }
+}
+
+/** Secondi totali togglati: i timer in corso crescono fino a `now`. */
+export function trackedSeconds(entries: TogglEntry[], now: Date): number {
+  return entries.reduce((sum, e) => sum + (e.running ? Math.max(0, (now.getTime() - e.startMs) / 1000) : e.seconds), 0)
+}
+
+export interface Block {
+  entry: TogglEntry
+  /** frazione 0..1 della finestra */
+  from: number
+  to: number
+}
+
+/** Entry ritagliate sulla finestra di lavoro (quelle fuori finestra non compaiono). */
+export function blocks(entries: TogglEntry[], now: Date): Block[] {
+  const { start, end } = windowBounds(now)
+  const w = end - start
+  const out: Block[] = []
+  for (const entry of entries) {
+    const a = Math.max(entry.startMs, start)
+    const b = Math.min(entry.stopMs ?? now.getTime(), end)
+    if (b > a) out.push({ entry, from: (a - start) / w, to: (b - start) / w })
+  }
+  return out.sort((x, y) => x.from - y.from)
+}
+
+/** Buchi non togglati tra l'inizio finestra e adesso (almeno 5 minuti). */
+export function gaps(entries: TogglEntry[], now: Date): { from: number; to: number; minutes: number }[] {
+  const { start, end } = windowBounds(now)
+  const w = end - start
+  const limit = Math.min(now.getTime(), end)
+  const covered = blocks(entries, now)
+    .map((b) => [start + b.from * w, start + b.to * w] as [number, number])
+    .sort((a, b) => a[0] - b[0])
+  const out: { from: number; to: number; minutes: number }[] = []
+  let cursor = start
+  const push = (a: number, b: number): void => {
+    if (b - a >= MIN_GAP_MS) out.push({ from: (a - start) / w, to: (b - start) / w, minutes: Math.round((b - a) / 60000) })
+  }
+  for (const [a, b] of covered) {
+    if (a > cursor) push(cursor, Math.min(a, limit))
+    cursor = Math.max(cursor, b)
+  }
+  if (limit > cursor) push(cursor, limit)
+  return out
+}
+
+export const entrySeconds = (e: TogglEntry, now: Date): number => (e.running ? Math.max(0, (now.getTime() - e.startMs) / 1000) : e.seconds)
+
+/** Somma dei secondi per chiave (ordinata decrescente); chiave null = ignorata. */
+export function groupSeconds(entries: TogglEntry[], now: Date, keyOf: (e: TogglEntry) => string | null): { key: string; seconds: number }[] {
+  const m = new Map<string, number>()
+  for (const e of entries) {
+    const k = keyOf(e)
+    if (k == null) continue
+    m.set(k, (m.get(k) ?? 0) + entrySeconds(e, now))
+  }
+  return [...m].map(([key, seconds]) => ({ key, seconds })).sort((a, b) => b.seconds - a.seconds)
+}
+
+/** Affianca i blocchi sovrapposti: assegna a ognuno una colonna e il numero di colonne del suo gruppo. */
+export function layoutColumns(items: { from: number; to: number; entry: TogglEntry }[]): Map<number, { col: number; cols: number }> {
+  const sorted = [...items].sort((a, b) => a.from - b.from || a.to - b.to)
+  const result = new Map<number, { col: number; cols: number }>()
+  let cluster: number[] = []
+  let colEnds: number[] = []
+  let clusterEnd = -Infinity
+  const flush = (): void => {
+    for (const id of cluster) result.get(id)!.cols = colEnds.length
+    cluster = []
+    colEnds = []
+  }
+  for (const b of sorted) {
+    if (b.from >= clusterEnd - 1e-9) flush()
+    let col = colEnds.findIndex((end) => end <= b.from + 1e-9)
+    if (col === -1) col = colEnds.length
+    colEnds[col] = b.to
+    clusterEnd = cluster.length ? Math.max(clusterEnd, b.to) : b.to
+    cluster.push(b.entry.id)
+    result.set(b.entry.id, { col, cols: 1 })
+  }
+  flush()
+  return result
+}

@@ -1,0 +1,315 @@
+<script lang="ts">
+  import type { TogglEntry, TogglUpdateInput } from '@shared/types'
+  import { toggl as s, togglMeta as meta, refreshTogglAll } from '../lib/store.svelte'
+  import { views } from '../lib/views.svelte'
+  import { hms, entryLabel, readableOn, durShort } from '../lib/format'
+  import { workdayStatus, trackedSeconds, blocks, gaps, layoutColumns, windowBounds, TARGET_SECONDS, START_HOUR, END_HOUR } from '../lib/workday'
+  import EntryEditModal from './EntryEditModal.svelte'
+  import TogglStats from './TogglStats.svelte'
+
+  const STEP_MS = 5 * 60_000
+  const ZOOMS = [80, 110, 140, 180]
+  const MOVE_THRESHOLD_PX = 3
+
+  let zoomIdx = $state(Math.min(ZOOMS.length - 1, Math.max(0, Number(localStorage.getItem('toggl.zoom2') ?? 1) || 0)))
+  const pxPerHour = $derived(ZOOMS[zoomIdx])
+  function zoom(d: number): void {
+    zoomIdx = Math.min(ZOOMS.length - 1, Math.max(0, zoomIdx + d))
+    localStorage.setItem('toggl.zoom2', String(zoomIdx))
+  }
+
+  let now = $state(new Date())
+  let expanded = $state(localStorage.getItem('toggl.expanded') === '1')
+  let actionError = $state('')
+  let dropActive = $state(false)
+  let editing = $state<TogglEntry | null>(null)
+  // prefisso Jira (es. MGWD) se la bozza arriva da un drop: serve a salvare l'associazione progetto la prima volta
+  let jiraPrefix = $state<string | null>(null)
+  // modifiche locali in corso (drag) prima del salvataggio
+  let edits = $state<Record<number, { startMs: number; stopMs: number | null }>>({})
+
+  $effect(() => {
+    const refresh = setInterval(s.refresh, 60_000)
+    const tick = setInterval(() => (now = new Date()), 15_000)
+    return () => { clearInterval(refresh); clearInterval(tick) }
+  })
+  function toggle(): void {
+    expanded = !expanded
+    localStorage.setItem('toggl.expanded', expanded ? '1' : '0')
+  }
+
+  const hours = Array.from({ length: END_HOUR - START_HOUR }, (_, i) => START_HOUR + i)
+  const entries = $derived(
+    (s.data?.entries ?? []).map((e) => {
+      const o = edits[e.id]
+      return o ? { ...e, startMs: o.startMs, stopMs: o.stopMs, seconds: o.stopMs ? Math.round((o.stopMs - o.startMs) / 1000) : e.seconds } : e
+    })
+  )
+  const tracked = $derived(trackedSeconds(entries, now))
+  const w = $derived(workdayStatus(tracked, now))
+  const bl = $derived(blocks(entries, now))
+  const gp = $derived(gaps(entries, now))
+  const cols = $derived(layoutColumns(bl))
+  const gapList = $derived.by(() => {
+    const b = windowBounds(now)
+    return gp.map((g) => ({ startMs: b.start + g.from * (b.end - b.start), endMs: b.start + g.to * (b.end - b.start), minutes: g.minutes }))
+  })
+  const nowFrac = $derived.by(() => {
+    const b = windowBounds(now)
+    return Math.min(1, Math.max(0, (now.getTime() - b.start) / (b.end - b.start)))
+  })
+  const running = $derived(entries.find((e) => e.running) ?? null)
+  const pc = (f: number): string => `${(f * 100).toFixed(2)}%`
+  const projectOf = (e: TogglEntry): { name: string; color: string } | null => {
+    const p = e.projectId ? meta.data?.projects.find((x) => x.id === e.projectId) : undefined
+    return p ? { name: p.name, color: p.color } : null
+  }
+
+  // ---------- scrittura ----------
+  async function saveEntry(input: TogglUpdateInput): Promise<string | null> {
+    const res = await window.api.togglUpdate(input)
+    if (!res.ok) return res.error
+    s.update((d) => ({ ...d, entries: d.entries.map((e) => (e.id === res.data.id ? res.data : e)) }))
+    return null
+  }
+  function defaultMinutes(): number { return views.settings?.toggl.defaultMinutes ?? 30 }
+  function newDraft(startMs: number, description = '', projectId: number | null = null): TogglEntry {
+    return {
+      id: 0, description, seconds: defaultMinutes() * 60, running: false, startMs, stopMs: startMs + defaultMinutes() * 60_000,
+      workspaceId: meta.data?.workspaceId ?? 0, projectId, tagIds: [], tagNames: []
+    }
+  }
+  function closeModal(): void { editing = null; jiraPrefix = null }
+  async function saveMapping(prefix: string, projectId: number): Promise<void> {
+    const cur = views.settings
+    if (!cur) return
+    const saved = await window.api.saveSettings({ ...$state.snapshot(cur), toggl: { ...cur.toggl, projectByJiraKey: { ...cur.toggl.projectByJiraKey, [prefix]: projectId } } })
+    if (saved.ok) views.set(saved.data)
+  }
+  async function saveFromModal(input: TogglUpdateInput): Promise<string | null> {
+    if (editing && editing.id === 0) {
+      const res = await window.api.togglCreate({ description: input.description, startMs: input.startMs, stopMs: input.stopMs as number, projectId: input.projectId, tagIds: input.tagIds })
+      if (!res.ok) return res.error
+      s.update((d) => ({ ...d, entries: [...d.entries, res.data] }))
+      // prima volta per questo progetto Jira: ricorda la scelta
+      if (jiraPrefix && input.projectId && !views.settings?.toggl.projectByJiraKey[jiraPrefix]) await saveMapping(jiraPrefix, input.projectId)
+      closeModal()
+      return null
+    }
+    const err = await saveEntry(input)
+    if (!err) closeModal()
+    return err
+  }
+
+  // ---------- drag & resize (solo vista verticale) ----------
+  let laneEl = $state<HTMLElement | null>(null)
+  let drag: { entry: TogglEntry; kind: 'move' | 'start' | 'end'; y0: number; msPerPx: number; moved: boolean } | null = null
+  const snap = (ms: number): number => Math.round(ms / STEP_MS) * STEP_MS
+
+  function down(e: PointerEvent, entry: TogglEntry, kind: 'move' | 'start' | 'end'): void {
+    if (e.button !== 0 || !laneEl) return
+    e.stopPropagation()
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    const b = windowBounds(now)
+    drag = { entry: { ...entry }, kind, y0: e.clientY, msPerPx: (b.end - b.start) / laneEl.clientHeight, moved: false }
+  }
+  function move(e: PointerEvent): void {
+    if (!drag) return
+    const dy = e.clientY - drag.y0
+    if (!drag.moved && Math.abs(dy) < MOVE_THRESHOLD_PX) return
+    drag.moved = true
+    const { entry, kind } = drag
+    if (entry.running) return // il timer in corso non si sposta: solo click per modificarlo
+    const delta = dy * drag.msPerPx
+    const dur = (entry.stopMs as number) - entry.startMs
+    let startMs = entry.startMs
+    let stopMs = entry.stopMs as number
+    if (kind === 'move') {
+      startMs = snap(entry.startMs + delta)
+      stopMs = startMs + dur
+    } else if (kind === 'start') {
+      startMs = Math.min(snap(entry.startMs + delta), stopMs - STEP_MS)
+    } else {
+      stopMs = Math.max(snap(stopMs + delta), startMs + STEP_MS)
+    }
+    edits = { ...edits, [entry.id]: { startMs, stopMs } }
+  }
+  async function up(): Promise<void> {
+    const d = drag
+    drag = null
+    if (!d) return
+    if (!d.moved) { editing = d.entry; return } // click, non trascinamento
+    const ed = edits[d.entry.id]
+    if (!ed || d.entry.running) { clear(d.entry.id); return }
+    if (ed.startMs === d.entry.startMs && ed.stopMs === d.entry.stopMs) { clear(d.entry.id); return }
+    actionError = ''
+    const err = await saveEntry({
+      id: d.entry.id, workspaceId: d.entry.workspaceId, description: d.entry.description,
+      startMs: ed.startMs, stopMs: ed.stopMs, projectId: d.entry.projectId, tagIds: d.entry.tagIds
+    })
+    if (err) actionError = err
+    clear(d.entry.id)
+  }
+  function clear(id: number): void {
+    const { [id]: _drop, ...rest } = edits
+    edits = rest
+  }
+
+  // ---------- drop di una storia Jira ----------
+  const isJiraDrag = (e: DragEvent): boolean => !!e.dataTransfer?.types.includes('application/x-jira')
+  function over(e: DragEvent): void {
+    if (!isJiraDrag(e)) return
+    e.preventDefault()
+    dropActive = true
+  }
+  function drop(e: DragEvent): void {
+    dropActive = false
+    if (!isJiraDrag(e)) return
+    e.preventDefault()
+    let j: { key?: unknown; summary?: unknown }
+    try { j = JSON.parse(e.dataTransfer?.getData('application/x-jira') ?? '') } catch { return }
+    const m = typeof j.key === 'string' ? /^([A-Z][A-Z0-9_]*)-\d+$/.exec(j.key) : null
+    if (!m || typeof j.summary !== 'string') return
+    actionError = ''
+    const done = entries.filter((x) => !x.running && x.stopMs != null)
+    const startMs = running ? snap(now.getTime()) : done.length ? Math.max(...done.map((x) => x.stopMs as number)) : windowBounds(now).start
+    jiraPrefix = m[1]
+    editing = newDraft(startMs, `${j.key} ${j.summary}`, views.settings?.toggl.projectByJiraKey[m[1]] ?? null)
+  }
+
+  // ---------- click su un punto vuoto: nuova entry ----------
+  function laneClick(e: MouseEvent): void {
+    if (e.target !== e.currentTarget || !laneEl) return
+    const r = laneEl.getBoundingClientRect()
+    const b = windowBounds(now)
+    jiraPrefix = null
+    editing = newDraft(snap(b.start + ((e.clientY - r.top) / r.height) * (b.end - b.start)))
+  }
+</script>
+
+<section class="bar" class:drop={dropActive} aria-label="Toggl oggi" ondragover={over} ondragleave={() => (dropActive = false)} ondrop={drop}>
+  <div class="top">
+    <div class="sum">
+      <b class="big">{hms(tracked)}</b><span class="m">&nbsp;su {hms(TARGET_SECONDS)}</span>
+      {#if s.data}
+        {#if w.finished}<span class="ok">&nbsp;· giornata completa</span>
+        {:else}
+          {#if w.behindSeconds > 0}<span class="late">&nbsp;· {hms(w.behindSeconds)} di ritardo</span>{:else}<span class="ok">&nbsp;· in pari</span>{/if}
+          <span class="m">&nbsp;· mancano {hms(w.remainingSeconds)}</span>
+        {/if}
+      {/if}
+    </div>
+    <div class="right">
+      {#if running}<span class="run" title={entryLabel(running.description)}>▶ {entryLabel(running.description)}</span>{/if}
+      {#if s.error}<span class="err" title={s.error}>errore Toggl</span>{/if}
+      <button class="icon" class:spin={s.loading} onclick={refreshTogglAll} disabled={s.loading} title="Aggiorna Toggl (anche progetti e tag)" aria-label="Aggiorna Toggl">↻</button>
+      {#if expanded}
+        <button class="icon" onclick={() => zoom(-1)} disabled={zoomIdx === 0} title="Zoom indietro" aria-label="Zoom indietro">-</button>
+        <button class="icon" onclick={() => zoom(1)} disabled={zoomIdx === ZOOMS.length - 1} title="Zoom avanti" aria-label="Zoom avanti">+</button>
+      {/if}
+      <button class="icon" onclick={toggle} title={expanded ? 'Comprimi' : 'Espandi in verticale (qui puoi spostare e ridimensionare)'} aria-label="Espandi o comprimi Toggl">{expanded ? '▴' : '▾'}</button>
+    </div>
+  </div>
+  {#if actionError}<p class="actionerr">{actionError} <button class="link" onclick={() => (actionError = '')}>chiudi</button></p>{/if}
+
+  {#if !expanded}
+    <div class="h">
+      <div class="track">
+        {#each gp as g}<div class="gap" style="left:{pc(g.from)};width:{pc(g.to - g.from)}" title="Non togglato: {g.minutes}m"></div>{/each}
+        {#each bl as b (b.entry.id)}
+          {@const pr = projectOf(b.entry)}
+          <button class="blk" class:live={b.entry.running} style="left:{pc(b.from)};width:{pc(b.to - b.from)};{pr ? `background:${pr.color}` : ''}" title="{entryLabel(b.entry.description)} · {hms(b.entry.seconds)}{pr ? ` · ${pr.name}` : ''}" onclick={() => (editing = b.entry)} aria-label="Modifica {entryLabel(b.entry.description)}"></button>
+        {/each}
+        <div class="now" style="left:{pc(nowFrac)}"></div>
+      </div>
+      <div class="ticks">{#each hours as hr}<span>{hr}</span>{/each}</div>
+    </div>
+  {:else}
+    <div class="exp">
+    <div class="left">
+    <div class="v" style="height:{hours.length * pxPerHour}px">
+      {#each hours as hr, i}
+        <div class="hl" style="top:{i * pxPerHour}px"><span>{hr}:00</span></div>
+      {/each}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="lane" bind:this={laneEl} onclick={laneClick} title="Clic su un punto vuoto per aggiungere una entry">
+        {#each gp as g}
+          <div class="vgap" style="top:{pc(g.from)};height:{pc(g.to - g.from)}"><span>non togglato · {g.minutes}m</span></div>
+        {/each}
+        {#each bl as b (b.entry.id)}
+          {@const pr = projectOf(b.entry)}
+          {@const bg = pr?.color ?? '#3fa56d'}
+          {@const heightPx = (b.to - b.from) * hours.length * pxPerHour}
+          {@const dur = durShort(b.entry.running ? Math.max(0, (now.getTime() - b.entry.startMs) / 1000) : b.entry.seconds)}
+          {@const pos = cols.get(b.entry.id) ?? { col: 0, cols: 1 }}
+          {@const lines = Math.max(1, Math.floor((heightPx - 6) / 15))}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="vblk" class:live={b.entry.running} class:fixed={b.entry.running}
+            style="top:{pc(b.from)};height:{pc(b.to - b.from)};left:{pc(pos.col / pos.cols)};width:{pc(1 / pos.cols)};background:{bg};color:{readableOn(bg)}"
+            title="{entryLabel(b.entry.description)} · {hms(b.entry.seconds)}{pr ? ` · ${pr.name}` : ''}"
+            onpointerdown={(e) => down(e, b.entry, 'move')} onpointermove={move} onpointerup={up} onpointercancel={() => { drag = null; clear(b.entry.id) }}>
+            {#if !b.entry.running}<div class="rz top" onpointerdown={(e) => down(e, b.entry, 'start')}></div>{/if}
+            <div class="line">
+              <span class="d">{dur}</span>
+              <span class="t" style="-webkit-line-clamp:{lines}">{entryLabel(b.entry.description)}</span>
+            </div>
+            {#if pr && heightPx >= 80}<span class="p">{pr.name}</span>{/if}
+            {#if !b.entry.running}<div class="rz bot" onpointerdown={(e) => down(e, b.entry, 'end')}></div>{/if}
+          </div>
+        {/each}
+        <div class="vnow" style="top:{pc(nowFrac)}"></div>
+      </div>
+    </div>
+    </div>
+    <TogglStats {entries} {now} {tracked} status={w} {gapList} projects={meta.data?.projects ?? []} />
+    </div>
+  {/if}
+</section>
+
+{#if editing}
+  <EntryEditModal entry={editing} meta={meta.data} onsave={saveFromModal} onclose={closeModal} />
+{/if}
+
+<style>
+  .bar { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
+  .bar.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .big { font-size: 20px; font-weight: 600; }
+  .m { color: var(--muted); }
+  .ok { color: var(--ok); }
+  .late { color: var(--warn); }
+  .err { color: var(--bad); font-size: 12px; }
+  .actionerr { color: var(--bad); font-size: 13px; margin: 6px 0 0; }
+  .right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .run { color: var(--ok); font-size: 12px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon { width: 26px; height: 26px; padding: 0; border-radius: 50%; line-height: 1; }
+  .spin { animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .h { margin-top: 10px; }
+  .track { position: relative; height: 14px; background: #2a2f3b; border-radius: 4px; overflow: hidden; }
+  .blk { position: absolute; top: 0; bottom: 0; padding: 0; border: 0; border-radius: 0; background: #3fa56d; border-right: 1px solid #14161b; cursor: pointer; }
+  .blk.live { background: #5cc88a; }
+  .gap { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, #5a4520, #5a4520 3px, #2a2f3b 3px, #2a2f3b 6px); }
+  .now { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: .85; pointer-events: none; }
+  .ticks { display: grid; grid-template-columns: repeat(6, 1fr); color: var(--muted); font-size: 11px; margin-top: 3px; }
+  .exp { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; margin-top: 10px; align-items: start; }
+  @media (max-width: 1000px) { .exp { grid-template-columns: 1fr; } }
+  .v { position: relative; }
+  .hl { position: absolute; left: 0; right: 0; border-top: 1px solid var(--border); height: 0; }
+  .hl span { position: absolute; top: 2px; left: 0; font-size: 11px; color: var(--muted); }
+  .lane { cursor: copy; position: absolute; left: 46px; right: 0; top: 0; bottom: 0; }
+  .vblk { position: absolute; border-radius: 5px; padding: 1px 8px; font-size: 12px; overflow: hidden; border: 1px solid #14161b; cursor: grab; touch-action: none; user-select: none; }
+  .vblk.fixed { cursor: pointer; }
+  .vblk:active { cursor: grabbing; }
+  .vblk .p { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+  .vblk .t { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; word-break: break-word; }
+  .vblk .p { opacity: .75; font-size: 11px; }
+  .vblk .line { display: flex; gap: 8px; align-items: baseline; }
+  .vblk .line .t { flex: 1; min-width: 0; }
+  .vblk .d { font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; min-width: 52px; }
+  .rz { position: absolute; left: 0; right: 0; height: 6px; cursor: ns-resize; }
+  .rz.top { top: 0; } .rz.bot { bottom: 0; }
+  .rz:hover { background: rgba(255, 255, 255, .35); }
+  .vgap { position: absolute; left: 0; right: 0; border: 1px dashed var(--warn); border-radius: 5px; color: var(--warn); font-size: 12px; padding: 2px 8px; overflow: hidden; pointer-events: none; }
+  .vnow { position: absolute; left: -6px; right: 0; border-top: 2px solid #fff; opacity: .8; pointer-events: none; }
+</style>

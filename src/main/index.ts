@@ -1,0 +1,58 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { join } from 'node:path'
+import type { Section } from '../shared/types'
+import { loadEnv } from './env'
+import { fetchJiraIssues } from './services/jira'
+import { fetchTogglToday, fetchTogglMeta, createTogglEntry, updateTogglEntry } from './services/toggl'
+import { fetchPullRequests } from './services/github'
+import { openInClaude } from './services/claude'
+import { loadSettings, saveSettings } from './settings'
+
+async function wrap<T>(fn: () => Promise<T>): Promise<Section<T>> {
+  try {
+    return { ok: true, data: await fn() }
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? String(e) }
+  }
+}
+
+function registerIpc(): void {
+  ipcMain.handle('settings:get', () => loadSettings())
+  ipcMain.handle('settings:save', (_e, s) => wrap(async () => saveSettings(s)))
+  ipcMain.handle('pick-folder', async () => {
+    const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+    return r.canceled ? null : r.filePaths[0]
+  })
+  ipcMain.handle('claude:open', (_e, issue) => wrap(async () => { await openInClaude(issue); return null }))
+  ipcMain.handle('jira', () => wrap(fetchJiraIssues))
+  ipcMain.handle('toggl', () => wrap(fetchTogglToday))
+  ipcMain.handle('prs', () => wrap(fetchPullRequests))
+  ipcMain.handle('toggl:meta', (_e, force) => wrap(() => fetchTogglMeta(force === true)))
+  ipcMain.handle('toggl:create', (_e, input) => wrap(() => createTogglEntry(input)))
+  ipcMain.handle('toggl:update', (_e, input) => wrap(() => updateTogglEntry(input)))
+  ipcMain.handle('open-external', (_e, url: string) => {
+    if (/^https:\/\//.test(url)) return shell.openExternal(url)
+  })
+}
+
+function createWindow(): void {
+  const win = new BrowserWindow({
+    width: 1100,
+    height: 760,
+    autoHideMenuBar: true,
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  else win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+app.whenReady().then(() => {
+  loadEnv()
+  registerIpc()
+  createWindow()
+})
+app.on('window-all-closed', () => app.quit())
