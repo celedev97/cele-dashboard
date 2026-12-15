@@ -88,6 +88,9 @@ export interface PullRequest {
   author: string
   /** automerge attivo (GitHub la mergia da sola quando i requisiti sono soddisfatti) */
   autoMerge: boolean
+  /** branch di partenza e di destinazione: servono a riconoscere le PR in stack */
+  headRef: string
+  baseRef: string
   /** CLEAN = tutti i requisiti soddisfatti, pronta al merge */
   mergeState: string
 }

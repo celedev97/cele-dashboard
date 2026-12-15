@@ -3,7 +3,7 @@
   import { toggl as s, togglMeta as meta, refreshTogglAll } from '../lib/store.svelte'
   import { views } from '../lib/views.svelte'
   import { hms, entryLabel, readableOn, durShort } from '../lib/format'
-  import { workdayStatus, coverage, blocks, gaps, layoutColumns, windowBounds, TARGET_SECONDS, START_HOUR, END_HOUR } from '../lib/workday'
+  import { workdayStatus, coverage, blocks, gaps, layoutColumns, windowBounds, viewBounds, TARGET_SECONDS } from '../lib/workday'
   import EntryEditModal from './EntryEditModal.svelte'
   import TogglStats from './TogglStats.svelte'
 
@@ -39,7 +39,6 @@
     localStorage.setItem('toggl.expanded', expanded ? '1' : '0')
   }
 
-  const hours = Array.from({ length: END_HOUR - START_HOUR }, (_, i) => START_HOUR + i)
   const entries = $derived(
     (s.data?.entries ?? []).map((e) => {
       const o = edits[e.id]
@@ -49,17 +48,19 @@
   const cov = $derived(coverage(entries, now))
   const tracked = $derived(cov.coveredSeconds)
   const w = $derived(workdayStatus(cov, now))
-  const bl = $derived(blocks(entries, now))
+  // intervallo mostrato: 8-14, piu' ampio se ci sono entry fuori finestra
+  const vb = $derived(viewBounds(entries, now))
+  const hours = $derived(Array.from({ length: Math.round((vb.end - vb.start) / 3600_000) }, (_, i) => new Date(vb.start).getHours() + i))
+  const bl = $derived(blocks(entries, now, vb))
   const gp = $derived(gaps(entries, now))
   const cols = $derived(layoutColumns(bl))
   const gapList = $derived.by(() => {
     const b = windowBounds(now)
     return gp.map((g) => ({ startMs: b.start + g.from * (b.end - b.start), endMs: b.start + g.to * (b.end - b.start), minutes: g.minutes }))
   })
-  const nowFrac = $derived.by(() => {
-    const b = windowBounds(now)
-    return Math.min(1, Math.max(0, (now.getTime() - b.start) / (b.end - b.start)))
-  })
+  // i buchi sono calcolati sulla finestra 8-14; per il disegno li riporto sull'intervallo mostrato
+  const vgaps = $derived(gapList.map((g) => ({ from: (g.startMs - vb.start) / (vb.end - vb.start), to: (g.endMs - vb.start) / (vb.end - vb.start), minutes: g.minutes })))
+  const nowFrac = $derived(Math.min(1, Math.max(0, (now.getTime() - vb.start) / (vb.end - vb.start))))
   const running = $derived(entries.find((e) => e.running) ?? null)
   const pc = (f: number): string => `${(f * 100).toFixed(2)}%`
   const projectOf = (e: TogglEntry): { name: string; color: string } | null => {
@@ -82,9 +83,9 @@
     return null
   }
   function defaultMinutes(): number { return views.settings?.toggl.defaultMinutes ?? 30 }
-  function newDraft(startMs: number, description = '', projectId: number | null = null): TogglEntry {
+  function newDraft(startMs: number, description = '', projectId: number | null = null, minutes = defaultMinutes()): TogglEntry {
     return {
-      id: 0, description, seconds: defaultMinutes() * 60, running: false, startMs, stopMs: startMs + defaultMinutes() * 60_000,
+      id: 0, description, seconds: minutes * 60, running: false, startMs, stopMs: startMs + minutes * 60_000,
       workspaceId: meta.data?.workspaceId ?? 0, projectId, tagIds: [], tagNames: []
     }
   }
@@ -124,8 +125,7 @@
     if (e.button !== 0 || !laneEl) return
     e.stopPropagation()
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    const b = windowBounds(now)
-    drag = { entry: { ...entry }, kind, y0: e.clientY, msPerPx: (b.end - b.start) / laneEl.clientHeight, moved: false }
+    drag = { entry: { ...entry }, kind, y0: e.clientY, msPerPx: (vb.end - vb.start) / laneEl.clientHeight, moved: false }
   }
   function move(e: PointerEvent): void {
     if (!drag) return
@@ -188,24 +188,44 @@
     const m = typeof j.key === 'string' ? /^([A-Z][A-Z0-9_]*)-\d+$/.exec(j.key) : null
     if (!m || typeof j.summary !== 'string') return
     actionError = ''
-    const done = entries.filter((x) => !x.running && x.stopMs != null)
-    const startMs = running ? snap(now.getTime()) : done.length ? Math.max(...done.map((x) => x.stopMs as number)) : windowBounds(now).start
+    // va nel buco: quello sotto il puntatore (vista verticale), altrimenti il primo non togglato
+    let gap = null as (typeof gapList)[number] | null
+    if (expanded && laneEl) {
+      const r = laneEl.getBoundingClientRect()
+      if (e.clientY >= r.top && e.clientY <= r.bottom) {
+        const t = vb.start + ((e.clientY - r.top) / r.height) * (vb.end - vb.start)
+        gap = gapList.find((g) => t >= g.startMs && t <= g.endMs) ?? null
+      }
+    }
+    gap ??= gapList[0] ?? null
+    let startMs: number
+    let minutes = defaultMinutes()
+    if (gap) {
+      startMs = Math.round(gap.startMs)
+      minutes = Math.max(5, Math.min(minutes, Math.floor((gap.endMs - gap.startMs) / 60_000 / 5) * 5)) // non sborda il buco
+    } else {
+      const done = entries.filter((x) => !x.running && x.stopMs != null)
+      startMs = running ? snap(now.getTime()) : done.length ? Math.max(...done.map((x) => x.stopMs as number)) : windowBounds(now).start
+    }
     jiraPrefix = m[1]
-    editing = newDraft(startMs, `${j.key} ${j.summary}`, views.settings?.toggl.projectByJiraKey[m[1]] ?? null)
+    editing = newDraft(startMs, `${j.key} ${j.summary}`, views.settings?.toggl.projectByJiraKey[m[1]] ?? null, minutes)
   }
 
   // ---------- click su un punto vuoto: nuova entry ----------
   function laneClick(e: MouseEvent): void {
     if (e.target !== e.currentTarget || !laneEl) return
     const r = laneEl.getBoundingClientRect()
-    const b = windowBounds(now)
     jiraPrefix = null
-    editing = newDraft(snap(b.start + ((e.clientY - r.top) / r.height) * (b.end - b.start)))
+    editing = newDraft(snap(vb.start + ((e.clientY - r.top) / r.height) * (vb.end - vb.start)))
   }
 </script>
 
 <section class="bar" class:drop={dropActive} aria-label="Toggl oggi" ondragover={over} ondragleave={() => (dropActive = false)} ondrop={drop}>
-  <div class="top">
+  <!-- tutta la riga e' un accordion; i pulsanti interni (aggiorna, zoom, freccia) restano indipendenti -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div class="top" role="button" tabindex="0" aria-expanded={expanded}
+    onclick={(e) => { if (!(e.target as HTMLElement).closest('button')) toggle() }}
+    onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); toggle() } }}>
     <div class="sum">
       <b class="big">{hms(tracked)}</b><span class="m">&nbsp;su {hms(TARGET_SECONDS)}</span>
       {#if cov.overlapSeconds >= 60}<span class="late" title="Entry sovrapposte: il tempo in comune conta una volta sola">&nbsp;· {hms(cov.overlapSeconds)} sovrapposte</span>{/if}
@@ -230,10 +250,10 @@
   </div>
   {#if actionError}<p class="actionerr">{actionError} <button class="link" onclick={() => (actionError = '')}>chiudi</button></p>{/if}
 
-  {#if !expanded}
+  <div class="acc" class:open={!expanded} inert={expanded}><div class="in">
     <div class="h">
       <div class="track">
-        {#each gp as g}<div class="gap" style="left:{pc(g.from)};width:{pc(g.to - g.from)}" title="Non togglato: {g.minutes}m"></div>{/each}
+        {#each vgaps as g}<div class="gap" style="left:{pc(g.from)};width:{pc(g.to - g.from)}" title="Non togglato: {g.minutes}m"></div>{/each}
         {#each bl as b (b.entry.id)}
           {@const pr = projectOf(b.entry)}
           <button class="blk" class:live={b.entry.running} style="left:{pc(b.from)};width:{pc(b.to - b.from)};{pr ? `background:${pr.color}` : ''}" title="{entryLabel(b.entry.description)} · {hms(b.entry.seconds)}{pr ? ` · ${pr.name}` : ''}" onclick={() => (editing = b.entry)} aria-label="Modifica {entryLabel(b.entry.description)}"></button>
@@ -242,7 +262,8 @@
       </div>
       <div class="ticks">{#each hours as hr}<span>{hr}</span>{/each}</div>
     </div>
-  {:else}
+  </div></div>
+  <div class="acc" class:open={expanded} inert={!expanded}><div class="in">
     <div class="exp">
     <div class="left">
     <div class="v" style="height:{hours.length * pxPerHour}px">
@@ -251,7 +272,7 @@
       {/each}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="lane" bind:this={laneEl} onclick={laneClick} title="Clic su un punto vuoto per aggiungere una entry">
-        {#each gp as g}
+        {#each vgaps as g}
           <div class="vgap" style="top:{pc(g.from)};height:{pc(g.to - g.from)}"><span>non togglato · {g.minutes}m</span></div>
         {/each}
         {#each bl as b (b.entry.id)}
@@ -281,7 +302,7 @@
     </div>
     <TogglStats {entries} {now} {tracked} {cov} status={w} {gapList} projects={meta.data?.projects ?? []} />
     </div>
-  {/if}
+  </div></div>
 </section>
 
 {#if editing}
@@ -291,7 +312,8 @@
 <style>
   .bar { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
   .bar.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
-  .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; cursor: pointer; user-select: none; border-radius: 8px; }
+  .top:focus-visible { outline: 1px solid var(--accent); outline-offset: 4px; }
   .big { font-size: 20px; font-weight: 600; }
   .m { color: var(--muted); }
   .ok { color: var(--ok); }
@@ -303,6 +325,11 @@
   .icon { width: 26px; height: 26px; padding: 0; border-radius: 50%; line-height: 1; }
   .spin { animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  /* accordion: i due contenuti restano montati e si scambiano animando l'altezza (grid 0fr -> 1fr) */
+  .acc { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .35s cubic-bezier(.2, .8, .2, 1), opacity .25s ease; }
+  .acc.open { grid-template-rows: 1fr; opacity: 1; }
+  .acc > .in { overflow: hidden; min-height: 0; }
+  @media (prefers-reduced-motion: reduce) { .acc { transition: none; } }
   .h { margin-top: 10px; }
   .track { position: relative; height: 14px; background: #2a2f3b; border-radius: 4px; overflow: hidden; }
   .blk { position: absolute; top: 0; bottom: 0; padding: 0; border: 0; border-radius: 0; background: #3fa56d; border-right: 1px solid #14161b; cursor: pointer; }

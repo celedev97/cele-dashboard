@@ -89,9 +89,27 @@ export interface Block {
   to: number
 }
 
-/** Entry ritagliate sulla finestra di lavoro (quelle fuori finestra non compaiono). */
-export function blocks(entries: TogglEntry[], now: Date): Block[] {
-  const { start, end } = windowBounds(now)
+/**
+ * Intervallo mostrato dalla timeline: la finestra 8-14, allargata a ore intere se ci sono entry fuori
+ * (cosi' una entry messa prima delle 8 o dopo le 14 resta visibile e si puo' spostare). Mai oltre la giornata.
+ */
+export function viewBounds(entries: TogglEntry[], now: Date): { start: number; end: number } {
+  const w = windowBounds(now)
+  const day0 = new Date(now)
+  day0.setHours(0, 0, 0, 0)
+  const H = 3600_000
+  let start = w.start
+  let end = w.end
+  for (const e of entries) {
+    start = Math.min(start, Math.floor((e.startMs - day0.getTime()) / H) * H + day0.getTime())
+    end = Math.max(end, Math.ceil(((e.stopMs ?? now.getTime()) - day0.getTime()) / H) * H + day0.getTime())
+  }
+  return { start: Math.max(start, day0.getTime()), end: Math.min(end, day0.getTime() + 24 * H) }
+}
+
+/** Entry ritagliate sull'intervallo mostrato (di default la finestra di lavoro). */
+export function blocks(entries: TogglEntry[], now: Date, bounds: { start: number; end: number } = windowBounds(now)): Block[] {
+  const { start, end } = bounds
   const w = end - start
   const out: Block[] = []
   for (const entry of entries) {

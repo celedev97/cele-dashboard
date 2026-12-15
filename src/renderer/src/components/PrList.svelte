@@ -25,7 +25,36 @@
   }
   const urgency = (p: PullRequest): number =>
     p.checks === 'FAILURE' || p.checks === 'ERROR' || p.mergeable === 'CONFLICTING' || p.reviewDecision === 'CHANGES_REQUESTED' ? 0 : p.checks === 'PENDING' ? 1 : 2
-  const sorted = $derived([...prs].sort((a, b) => urgency(a) - urgency(b)))
+  interface Group { key: string; prs: PullRequest[] }
+  /**
+   * Raggruppa le PR in stack: B e' sopra A se il branch di destinazione di B e' il branch di A (stesso repo).
+   * Ogni gruppo parte dalla PR piu' in basso (quella che punta a main) e segue la catena verso l'alto.
+   */
+  function buildGroups(list: PullRequest[]): Group[] {
+    const byHead = new Map(list.map((p) => [`${p.repo}|${p.headRef}`, p]))
+    const parentOf = (p: PullRequest): PullRequest | undefined => {
+      const par = byHead.get(`${p.repo}|${p.baseRef}`)
+      return par && par !== p ? par : undefined
+    }
+    const kids = new Map<PullRequest, PullRequest[]>()
+    for (const p of list) {
+      const par = parentOf(p)
+      if (par) kids.set(par, [...(kids.get(par) ?? []), p])
+    }
+    const seen = new Set<PullRequest>()
+    const walk = (p: PullRequest, out: PullRequest[]): PullRequest[] => {
+      if (seen.has(p)) return out
+      seen.add(p)
+      out.push(p)
+      for (const k of (kids.get(p) ?? []).sort((x, y) => x.number - y.number)) walk(k, out)
+      return out
+    }
+    const groups = list.filter((p) => !parentOf(p)).map((r) => ({ key: r.url, prs: walk(r, []) }))
+    // eventuali cicli/avanzi: PR da sole
+    for (const p of list) if (!seen.has(p)) groups.push({ key: p.url, prs: walk(p, []) })
+    return groups.sort((a, b) => Math.min(...a.prs.map(urgency)) - Math.min(...b.prs.map(urgency)))
+  }
+  const groups = $derived(buildGroups(prs))
   const STATE = { OPEN: 'Aperta', DRAFT: 'Draft' } as const
   const CI = {
     SUCCESS: ['ok', 'CI ok'], FAILURE: ['bad', 'CI rossa'], ERROR: ['bad', 'CI in errore'], PENDING: ['warn', 'CI in corso'], NONE: ['none', 'Nessuna CI']
@@ -33,34 +62,51 @@
 </script>
 
 {#if claudeError}<p class="err">{claudeError}</p>{/if}
+{#snippet row(p: PullRequest, pos?: number)}
+  {@const ci = CI[p.checks] ?? CI.NONE}
+  <ClaudeButton kind="pr" project={keyOf(p)} label="Apri {p.repo}#{p.number} in Claude" open={(t, f) => openClaude(p, t, f)} />
+  <div class="icons">
+    <!-- icona 1: stato della PR; icona 2: CI -->
+    <div class="statecol">
+      <span class="ico {p.state.toLowerCase()}" title={STATE[p.state]}>
+        <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <circle cx="4" cy="3.5" r="1.7" /><circle cx="4" cy="12.5" r="1.7" /><circle cx="12" cy="12.5" r="1.7" />
+            <path d="M4 5.2v5.6M12 10.8V6.5a2 2 0 0 0-2-2H8" stroke-dasharray={p.state === 'DRAFT' ? '0.1 2.6' : undefined} />
+        </svg>
+      </span>
+      {#if pos}<span class="pos" title="Posizione nello stack (1 = la base, la piu' vicina a main)">{pos}</span>{/if}
+    </div>
+      <span class="ico ci {ci[0]}" title={ci[1]}>
+        <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          {#if ci[0] === 'ok'}<circle cx="8" cy="8" r="6.2" /><path d="M5.2 8.2l2 2 3.6-4.2" />
+          {:else if ci[0] === 'bad'}<circle cx="8" cy="8" r="6.2" /><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" />
+          {:else if ci[0] === 'warn'}<circle cx="8" cy="8" r="6.2" stroke-dasharray="9 30" class="spin" />
+          {:else}<circle cx="8" cy="8" r="6.2" stroke-dasharray="2 3" /><path d="M6 8h4" />{/if}
+        </svg>
+      </span>
+  </div>
+  <div class="main">
+    <button class="link title" onclick={() => window.api.openExternal(p.url)}>{p.title}</button>
+    <div class="meta">{p.repo}#{p.number}{showAuthor ? ` · ${p.author}` : ''} · {ago(p.updatedAt)}</div>
+    <div class="tags">{#each tags(p) as t}<span class="tag {t.kind}">{t.text}</span>{/each}</div>
+  </div>
+{/snippet}
+
 <ul>
-  {#each sorted as p (p.url)}
-    {@const ci = CI[p.checks] ?? CI.NONE}
-    <li>
-      <ClaudeButton kind="pr" project={keyOf(p)} label="Apri {p.repo}#{p.number} in Claude" open={(t, f) => openClaude(p, t, f)} />
-      <div class="icons">
-        <!-- icona 1: stato della PR; icona 2: CI -->
-        <span class="ico {p.state.toLowerCase()}" title={STATE[p.state]}>
-          <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-              <circle cx="4" cy="3.5" r="1.7" /><circle cx="4" cy="12.5" r="1.7" /><circle cx="12" cy="12.5" r="1.7" />
-              <path d="M4 5.2v5.6M12 10.8V6.5a2 2 0 0 0-2-2H8" stroke-dasharray={p.state === 'DRAFT' ? '0.1 2.6' : undefined} />
-          </svg>
-        </span>
-          <span class="ico ci {ci[0]}" title={ci[1]}>
-            <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              {#if ci[0] === 'ok'}<circle cx="8" cy="8" r="6.2" /><path d="M5.2 8.2l2 2 3.6-4.2" />
-              {:else if ci[0] === 'bad'}<circle cx="8" cy="8" r="6.2" /><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" />
-              {:else if ci[0] === 'warn'}<circle cx="8" cy="8" r="6.2" stroke-dasharray="9 30" class="spin" />
-              {:else}<circle cx="8" cy="8" r="6.2" stroke-dasharray="2 3" /><path d="M6 8h4" />{/if}
-            </svg>
-          </span>
-      </div>
-      <div class="main">
-        <button class="link title" onclick={() => window.api.openExternal(p.url)}>{p.title}</button>
-        <div class="meta">{p.repo}#{p.number}{showAuthor ? ` · ${p.author}` : ''} · {ago(p.updatedAt)}</div>
-        <div class="tags">{#each tags(p) as t}<span class="tag {t.kind}">{t.text}</span>{/each}</div>
-      </div>
-    </li>
+  {#each groups as g (g.key)}
+    {#if g.prs.length > 1}
+      <li class="stack">
+        <div class="shead" title="PR impilate: ognuna e' basata sul branch della precedente">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 5l6-3 6 3-6 3zM2 8.5l6 3 6-3M2 11.5l6 3 6-3" /></svg>
+          Stack di {g.prs.length} PR
+        </div>
+        {#each [...g.prs].reverse() as p, i (p.url)}
+          <div class="srow">{@render row(p, g.prs.length - i)}</div>
+        {/each}
+      </li>
+    {:else}
+      <li>{@render row(g.prs[0])}</li>
+    {/if}
   {:else}
     <li class="empty">Nessuna PR</li>
   {/each}
@@ -69,6 +115,11 @@
 <style>
   ul { list-style: none; margin: 0 0 10px; padding: 0; }
   li { display: flex; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); }
+  li.stack { display: block; padding: 6px 0 2px; }
+  .shead { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #b9a2ff; margin: 0 0 2px; }
+  .srow { display: flex; gap: 8px; padding: 6px 0 6px 10px; margin-left: 6px; border-left: 2px solid #4a3a85; }
+  .statecol { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .pos { flex: none; width: 16px; height: 16px; border-radius: 50%; background: #2a2147; color: #b9a2ff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
   .icons { display: flex; gap: 5px; flex: none; margin-top: 1px; }
   .ico { display: inline-flex; line-height: 0; }
   .ico.open, .ico.ok { color: #3fb950; }

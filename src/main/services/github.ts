@@ -6,7 +6,7 @@ const run = promisify(execFile)
 
 const FRAGMENT = `
   ... on PullRequest {
-    number title url isDraft state reviewDecision mergeable updatedAt viewerSubscription mergeStateStatus
+    number title url isDraft state reviewDecision mergeable updatedAt viewerSubscription mergeStateStatus headRefName baseRefName
     autoMergeRequest { enabledAt }
     author { login }
     repository { nameWithOwner }
@@ -36,6 +36,8 @@ function map(n: any): PullRequest {
     updatedAt: n.updatedAt,
     author: n.author?.login ?? '',
     autoMerge: n.autoMergeRequest != null,
+    headRef: n.headRefName ?? '',
+    baseRef: n.baseRefName ?? '',
     mergeState: n.mergeStateStatus ?? ''
   }
 }
