@@ -192,6 +192,20 @@ export type TrelloChecklistOp =
   | { kind: 'addList'; cardId: string; name: string }
   | { kind: 'deleteList'; cardId: string; checklistId: string }
 
+export interface UpdateInfo {
+  /** false = build di sviluppo: niente controllo */
+  packaged: boolean
+  current: string
+  /** tag dell'ultima release (vuoto se non ce ne sono) */
+  latest: string
+  available: boolean
+  /** pagina della release */
+  url: string
+  notes: string
+  /** installer per questo sistema, se la release ne ha uno */
+  assetName: string | null
+}
+
 /** Risultato di una sezione: dati oppure errore (una sezione che fallisce non blocca le altre). */
 export type Section<T> = { ok: true; data: T } | { ok: false; error: string }
 
@@ -213,6 +227,9 @@ export interface DashboardApi {
   saveSettings: (settings: Settings) => Promise<Section<Settings>>
   getCredentials: () => Promise<CredentialsInfo>
   saveCredentials: (c: CredentialsInput) => Promise<Section<CredentialsInfo>>
+  checkUpdate: () => Promise<Section<UpdateInfo>>
+  installUpdate: () => Promise<Section<null>>
+  onUpdateProgress: (cb: (percent: number) => void) => () => void
   pickFolder: () => Promise<string | null>
   openInClaude: (issue: ClaudeIssueRef) => Promise<Section<null>>
   openPrInClaude: (pr: ClaudePrRef) => Promise<Section<null>>
@@ -305,12 +322,20 @@ export interface DashboardDef {
   layout: LayoutSegment[]
 }
 
+export interface UpdateSettings {
+  /** controlla le release all'avvio */
+  auto: boolean
+  /** tag che l'utente ha scelto di saltare */
+  ignored: string
+}
+
 export interface Settings {
   /** modulo -> attivo (assente = attivo). Un modulo spento non scarica dati e le sue card sono segnaposto. */
   modules: Record<string, boolean>
   cards: CardInstance[]
   /** almeno una, sempre */
   dashboards: DashboardDef[]
+  updates: UpdateSettings
   toggl: TogglSettings
   claude: ClaudeSettings
   jiraViews: JiraView[]

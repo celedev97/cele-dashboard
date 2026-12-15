@@ -19,6 +19,13 @@ const api: DashboardApi = {
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
   getCredentials: () => ipcRenderer.invoke('credentials:get'),
   saveCredentials: (c) => ipcRenderer.invoke('credentials:save', c),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  onUpdateProgress: (cb) => {
+    const h = (_e: unknown, p: number): void => cb(p)
+    ipcRenderer.on('update:progress', h)
+    return () => ipcRenderer.removeListener('update:progress', h)
+  },
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
   openInClaude: (issue) => ipcRenderer.invoke('claude:open', issue),
   openPrInClaude: (pr) => ipcRenderer.invoke('claude:open-pr', pr),

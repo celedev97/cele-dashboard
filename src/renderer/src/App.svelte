@@ -10,10 +10,15 @@
   import { guard } from './lib/guard.svelte'
   import { refreshOnFocus, loadMissing } from './lib/store.svelte'
   import { views } from './lib/views.svelte'
+  import { update } from './lib/update.svelte'
+  import UpdateModal from './components/UpdateModal.svelte'
 
   // le impostazioni dicono quali card/moduli servono; i dati si caricano al primo bisogno (avvio, card aggiunta, modulo riacceso)
   $effect(() => { views.load(); return refreshOnFocus() })
   $effect(() => { loadMissing() })
+  // controllo aggiornamenti una volta, appena le impostazioni sono caricate
+  let checkedUpdates = false
+  $effect(() => { if (views.settings && !checkedUpdates) { checkedUpdates = true; update.checkOnStart() } })
   let page = $state<'dashboard' | 'settings'>('dashboard')
   // uscendo dalle impostazioni con modifiche non salvate si chiede conferma
   let pending = $state<(() => void) | null>(null)
@@ -45,6 +50,8 @@
     {/if}
   </div>
 </div>
+
+<UpdateModal />
 
 {#if layout.dialog}<DashboardModal id={layout.dialog} onclose={() => (layout.dialog = null)} />{/if}
 

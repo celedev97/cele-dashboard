@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
+import icon from '../../build/icon.png?asset'
 import type { Section } from '../shared/types'
 import { loadEnv } from './env'
 import { fetchJiraIssues } from './services/jira'
@@ -7,6 +8,7 @@ import { fetchTogglToday, fetchTogglMeta, createTogglEntry, updateTogglEntry } f
 import { fetchPullRequests } from './services/github'
 import { fetchForgejoPrs } from './services/forgejo'
 import { fetchTrello, trelloChecklists, updateTrelloCard, createTrelloCard, trelloChecklistOp } from './services/trello'
+import { checkUpdate, installUpdate } from './services/update'
 import { openInClaude, openPrInClaude, openTrelloInClaude } from './services/claude'
 import { loadSettings, saveSettings } from './settings'
 import { credentialsInfo, saveCredentials, migrateFromEnv } from './credentials'
@@ -24,6 +26,8 @@ function registerIpc(): void {
   ipcMain.handle('settings:save', (_e, s) => wrap(async () => saveSettings(s)))
   ipcMain.handle('credentials:get', () => credentialsInfo())
   ipcMain.handle('credentials:save', (_e, c) => wrap(async () => saveCredentials(c)))
+  ipcMain.handle('update:check', () => wrap(checkUpdate))
+  ipcMain.handle('update:install', (e) => wrap(async () => { await installUpdate(BrowserWindow.fromWebContents(e.sender)); return null }))
   ipcMain.handle('pick-folder', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
     return r.canceled ? null : r.filePaths[0]
@@ -56,7 +60,7 @@ function createWindow(): void {
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#101217', symbolColor: '#e6e8eb', height: 36 },
     backgroundColor: '#14161b',
-    icon: join(__dirname, '../../build/icon.png'),
+    icon,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -66,6 +70,9 @@ function createWindow(): void {
   if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
+
+// dati utente sempre in %APPDATA%\cele-work, qualunque sia il nome del prodotto (Cele Work)
+app.setPath('userData', join(app.getPath('appData'), 'cele-work'))
 
 app.whenReady().then(() => {
   loadEnv()

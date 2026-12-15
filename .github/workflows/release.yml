@@ -1,0 +1,74 @@
+name: Release
+
+# Si pubblica con un tag: `npm run release:patch` (o :minor / :major), poi `git push --follow-tags`.
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '24', cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows }
+          - { os: macos-latest,   name: mac }
+          - { os: ubuntu-latest,  name: linux }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '24', cache: npm }
+      - run: npm ci
+
+      # La versione dell'app e' quella del tag (v1.2.3 -> 1.2.3), non quella scritta in package.json.
+      - name: Imposta la versione dal tag
+        shell: bash
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+
+      - run: npx electron-vite build
+      - name: Impacchetta
+        shell: bash
+        run: npx electron-builder --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/cele-work-*-setup.exe
+            dist/cele-work-*-mac-*.dmg
+            dist/cele-work-*-linux-x64.deb
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v5
+        with: { path: dist, merge-multiple: true }
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          artifacts: dist/*
+          generateReleaseNotes: true
+          prerelease: false
+          token: ${{ secrets.GITHUB_TOKEN }}

@@ -67,6 +67,7 @@ function sanitizeDashboards(raw: unknown, legacyLayout: unknown, cards: CardInst
 export const DEFAULT_SETTINGS: Settings = {
   modules: Object.fromEntries(MODULES.map((m) => [m.id, true])),
   cards: DEFAULT_CARDS,
+  updates: { auto: true, ignored: '' },
   dashboards: [{ id: 'main', name: 'Dashboard', icon: '▦', layout: DEFAULT_LAYOUT }],
   toggl: { projectByJiraKey: {}, defaultMinutes: 30 },
   jiraViews: [
@@ -124,6 +125,7 @@ function sanitize(raw: any): Settings {
   return {
     modules: Object.fromEntries(MODULES.map((m) => [m.id, raw?.modules?.[m.id] !== false])),
     cards,
+    updates: { auto: raw?.updates?.auto !== false, ignored: str(raw?.updates?.ignored, '').trim().slice(0, 40) },
     dashboards: sanitizeDashboards(raw?.dashboards, rawLayout, cards),
     toggl: { projectByJiraKey: map, defaultMinutes: Number.isInteger(dm) && dm >= 5 && dm <= 480 ? dm : 30 },
     jiraViews: sanitizeViews(raw?.jiraViews),

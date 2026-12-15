@@ -4,6 +4,7 @@
   import MultiPick from './MultiPick.svelte'
   import ProjectSelect from './ProjectSelect.svelte'
   import { views } from '../lib/views.svelte'
+  import { update } from '../lib/update.svelte'
   import { jira, prs, forgejoPrs, trello, toggl, togglMeta } from '../lib/store.svelte'
   import { guard } from '../lib/guard.svelte'
   let { onclose }: { onclose: () => void } = $props()
@@ -49,8 +50,8 @@
     if (f) set(f)
     else set(current)
   }
-  type Tab = 'jira' | 'toggl' | 'claude' | 'cred'
-  const TABS: { id: Tab; label: string }[] = [{ id: 'jira', label: 'Viste Jira' }, { id: 'toggl', label: 'Toggl' }, { id: 'claude', label: 'Claude' }, { id: 'cred', label: 'Moduli' }]
+  type Tab = 'jira' | 'toggl' | 'claude' | 'cred' | 'info'
+  const TABS: { id: Tab; label: string }[] = [{ id: 'jira', label: 'Viste Jira' }, { id: 'toggl', label: 'Toggl' }, { id: 'claude', label: 'Claude' }, { id: 'cred', label: 'Moduli' }, { id: 'info', label: 'Info' }]
   let tab = $state<Tab>((localStorage.getItem('settings.tab') as Tab) || 'jira')
   $effect(() => { localStorage.setItem('settings.tab', tab) })
 
@@ -147,6 +148,27 @@
         </div>
       {/each}
       <button onclick={() => tmap.push({ key: '', projectId: '' })}>+ Aggiungi associazione</button>
+    </section>
+
+    {:else if tab === 'info'}
+    <section>
+      <h3>Cele Work</h3>
+      <p class="hint">Versione installata: <b>{update.info?.current ?? '...'}</b>{#if update.info && !update.info.packaged} (build di sviluppo: nessun controllo aggiornamenti){/if}</p>
+      <label class="on" style="margin-bottom:10px"><input type="checkbox" bind:checked={form.updates.auto} /> Controlla gli aggiornamenti all'avvio</label>
+      <div class="row">
+        <button onclick={() => update.checkNow()} disabled={update.checking}>{update.checking ? 'Controllo...' : 'Cerca aggiornamenti'}</button>
+        {#if form.updates.ignored}<button onclick={() => (form!.updates.ignored = '')} title="Torna a proporre la versione saltata">Non saltare più {form.updates.ignored}</button>{/if}
+      </div>
+      {#if update.error}<p class="hint" style="color:var(--bad)">{update.error}</p>{/if}
+      {#if update.info && !update.checking && !update.error}
+        <p class="hint" style="margin-top:10px">
+          {#if !update.info.packaged}Le build di sviluppo non controllano le release.
+          {:else if !update.info.latest}Nessuna release pubblicata.
+          {:else if update.info.available}Disponibile <b>{update.info.latest}</b>. <button class="link" onclick={() => (update.dialog = true)}>Dettagli e installazione</button>
+          {:else}Sei aggiornato ({update.info.latest}).{/if}
+        </p>
+      {/if}
+      <p class="hint"><button class="link" onclick={() => window.api.openExternal('https://github.com/celedev97/cele-dashboard/releases')}>Tutte le release su GitHub</button></p>
     </section>
 
     {:else if tab === 'cred'}

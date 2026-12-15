@@ -1,14 +1,19 @@
 {
   "name": "cele-work",
   "version": "0.1.0",
-  "description": "Mini-dashboard attivita: Jira, Toggl, PR GitHub",
+  "description": "Dashboard personale: Jira, Trello, Toggl, PR GitHub e Forgejo",
   "main": "./out/main/index.js",
   "private": true,
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && svelte-check --tsconfig ./tsconfig.web.json"
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && svelte-check --tsconfig ./tsconfig.web.json",
+    "dist": "electron-vite build && electron-builder --publish never",
+    "dist:dir": "electron-vite build && electron-builder --dir --publish never",
+    "release:patch": "npm version patch -m \"v%s\"",
+    "release:minor": "npm version minor -m \"v%s\"",
+    "release:major": "npm version major -m \"v%s\""
   },
   "dependencies": {
     "dotenv": "^16.4.5"
@@ -18,10 +23,75 @@
     "@tsconfig/svelte": "^5.0.4",
     "@types/node": "^22.0.0",
     "electron": "^33.0.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^3.0.0",
     "svelte": "^5.0.0",
     "svelte-check": "^4.0.0",
     "typescript": "^5.6.0",
     "vite": "^6.0.0"
+  },
+  "author": "Celeste Capece <celedev97@gmail.com>",
+  "homepage": "https://github.com/celedev97/cele-dashboard",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/celedev97/cele-dashboard.git"
+  },
+  "build": {
+    "appId": "it.celedev97.cele-work",
+    "productName": "Cele Work",
+    "copyright": "Celeste Capece",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "out/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "cele-work-${version}-windows-x64-setup.${ext}",
+      "shortcutName": "Cele Work",
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "cele-work-${version}-mac-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "Utility",
+      "artifactName": "cele-work-${version}-linux-x64.${ext}"
+    }
   }
 }
