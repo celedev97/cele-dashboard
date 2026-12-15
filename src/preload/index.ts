@@ -21,7 +21,8 @@ const api: DashboardApi = {
   saveCredentials: (c) => ipcRenderer.invoke('credentials:save', c),
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
   openInClaude: (issue) => ipcRenderer.invoke('claude:open', issue),
-  openPrInClaude: (pr) => ipcRenderer.invoke('claude:open-pr', pr)
+  openPrInClaude: (pr) => ipcRenderer.invoke('claude:open-pr', pr),
+  openTrelloInClaude: (c) => ipcRenderer.invoke('claude:open-trello', c)
 }
 
 contextBridge.exposeInMainWorld('api', api)

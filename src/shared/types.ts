@@ -216,6 +216,7 @@ export interface DashboardApi {
   pickFolder: () => Promise<string | null>
   openInClaude: (issue: ClaudeIssueRef) => Promise<Section<null>>
   openPrInClaude: (pr: ClaudePrRef) => Promise<Section<null>>
+  openTrelloInClaude: (card: ClaudeTrelloRef) => Promise<Section<null>>
 }
 
 /** Credenziali di un modulo come le vede il renderer: i token non escono mai dal main, solo se sono impostati. */
@@ -244,7 +245,17 @@ export interface ProjectRule {
   prPrompt: string
 }
 
+/** Regola per board Trello (nome della board). Campo vuoto = usa il default. */
+export interface TrelloRule {
+  board: string
+  folder: string
+  prompt: string
+}
+
 export interface ClaudeSettings {
+  /** Placeholder: {title} {url} {desc} {board} {list} {labels} {due} {checklist} */
+  trelloPrompt: string
+  trelloRules: TrelloRule[]
   defaultFolder: string
   /** Placeholder: {key} {url} {summary} */
   defaultPrompt: string
@@ -313,6 +324,21 @@ export interface ClaudePrRef {
   title: string
   number: number
   repo: string
+}
+
+export interface ClaudeTrelloRef {
+  /** id della card: serve a leggere le checklist per il placeholder {checklist} */
+  id: string
+  /** se presenti sostituiscono template e cartella configurati (uso singolo) */
+  template?: string
+  folder?: string
+  title: string
+  url: string
+  desc: string
+  board: string
+  list: string
+  labels: string[]
+  due: string | null
 }
 
 export interface ClaudeIssueRef {

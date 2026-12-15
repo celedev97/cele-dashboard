@@ -2,12 +2,17 @@
   import { trello as s } from '../lib/store.svelte'
   import type { TrelloCard, TrelloChecklist, TrelloChecklistOp } from '@shared/types'
   import Modal from './Modal.svelte'
+  import ClaudeButton from './ClaudeButton.svelte'
 
   let { id, onclose }: { id: string; onclose: () => void } = $props()
 
   const card = $derived(s.data?.cards.find((c) => c.id === id) ?? null)
   const board = $derived(s.data?.boards.find((b) => b.id === card?.boardId) ?? null)
   let error = $state<string | null>(null)
+  async function openClaude(c: TrelloCard, template?: string, folder?: string): Promise<void> {
+    const res = await window.api.openTrelloInClaude({ id: c.id, title: c.name, url: c.url, desc: c.desc, board: c.board, list: c.list, labels: c.labels.map((l) => l.name || l.color), due: c.due, template, folder })
+    error = res.ok ? null : res.error
+  }
 
   // copie di lavoro di titolo e descrizione: si salvano all'uscita dal campo / con il pulsante
   // svelte-ignore state_referenced_locally
@@ -90,6 +95,7 @@
 
 <Modal title={card ? `${card.board} › ${card.list}` : 'Card Trello'} {onclose} wide>
   {#snippet actions()}
+    {#if card}<ClaudeButton small kind="trello" project={card.board} label="Apri la card in Claude" open={(t, f) => openClaude(card, t, f)} />{/if}
     {#if card}<button class="expand" title="Apri la card su Trello nel browser" aria-label="Apri la card su Trello nel browser" onclick={() => window.api.openExternal(card.url)}>⤢ Espandi</button>{/if}
   {/snippet}
   {#if !card}

@@ -4,8 +4,8 @@
   import { currentTemplate, currentFolder, saveTemplate, type TplKind } from '../lib/claudeTpl.svelte'
 
   /** Tasto Claude: click = apre con il template del progetto; tasto destro = modifica/sceglie il template. */
-  let { kind, project, label, open }: {
-    kind: TplKind; project: string; label: string
+  let { kind, project, label, open, small = false }: {
+    kind: TplKind; project: string; label: string; small?: boolean
     open: (template?: string, folder?: string) => Promise<void> | void
   } = $props()
 
@@ -16,13 +16,15 @@
   const where = $derived(project || 'default')
   const hint = $derived(kind === 'pr'
     ? '{key} {url} {title} {number} {repo}'
-    : '{key} {url} {summary}')
+    : kind === 'trello'
+      ? '{title} {url} {desc} {board} {list} {labels} {due} {checklist}'
+      : '{key} {url} {summary}')
 
   function openMenu(e: MouseEvent): void {
     e.preventDefault()
     e.stopPropagation()
     text = currentTemplate(kind, project)
-    folder = currentFolder(project)
+    folder = currentFolder(project, kind)
     err = ''
     menu = true
   }
@@ -42,10 +44,10 @@
   }
 </script>
 
-<button class="claude" title="Apri in Claude (tasto destro: cambia template)" aria-label={label} onclick={() => open()} oncontextmenu={openMenu}><ClaudeIcon /></button>
+<button class="claude" title="Apri in Claude (tasto destro: cambia template)" aria-label={label} onclick={() => open()} oncontextmenu={openMenu}><ClaudeIcon size={small ? 11 : 14} /></button>
 
 {#if menu}
-  <Modal title="Template Claude · {where} · {kind === 'pr' ? 'PR' : 'issue'}" onclose={() => (menu = false)}>
+  <Modal title="Template Claude · {where} · {kind === 'pr' ? 'PR' : kind === 'trello' ? 'card Trello' : 'issue'}" onclose={() => (menu = false)}>
     <label for="tpl">Prompt (placeholder: <code>{hint}</code>)</label>
     <textarea id="tpl" bind:value={text} rows="3" spellcheck="false"></textarea>
     <label for="fld">Cartella di lavoro (vuota = decide Claude; Claude chiede conferma)</label>
@@ -63,7 +65,7 @@
 {/if}
 
 <style>
-  .claude { padding: 2px 5px; color: #d97757; line-height: 0; align-self: flex-start; }
+  .claude { padding: 2px 5px; flex: none; color: #d97757; line-height: 0; align-self: flex-start; }
   label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
   label[for="fld"] { margin-top: 12px; }
   .row { display: flex; gap: 6px; }

@@ -7,7 +7,7 @@ import { fetchTogglToday, fetchTogglMeta, createTogglEntry, updateTogglEntry } f
 import { fetchPullRequests } from './services/github'
 import { fetchForgejoPrs } from './services/forgejo'
 import { fetchTrello, trelloChecklists, updateTrelloCard, createTrelloCard, trelloChecklistOp } from './services/trello'
-import { openInClaude, openPrInClaude } from './services/claude'
+import { openInClaude, openPrInClaude, openTrelloInClaude } from './services/claude'
 import { loadSettings, saveSettings } from './settings'
 import { credentialsInfo, saveCredentials, migrateFromEnv } from './credentials'
 
@@ -30,6 +30,7 @@ function registerIpc(): void {
   })
   ipcMain.handle('claude:open', (_e, issue) => wrap(async () => { await openInClaude(issue); return null }))
   ipcMain.handle('claude:open-pr', (_e, pr) => wrap(async () => { await openPrInClaude(pr); return null }))
+  ipcMain.handle('claude:open-trello', (_e, c) => wrap(async () => { await openTrelloInClaude(c); return null }))
   ipcMain.handle('jira', () => wrap(fetchJiraIssues))
   ipcMain.handle('toggl', () => wrap(fetchTogglToday))
   ipcMain.handle('prs', () => wrap(fetchPullRequests))

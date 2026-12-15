@@ -1,19 +1,21 @@
 import { views } from './views.svelte'
 
-export type TplKind = 'issue' | 'pr'
+export type TplKind = 'issue' | 'pr' | 'trello'
 
 /** Template in uso per un progetto (regola del progetto, altrimenti il default). */
 export function currentTemplate(kind: TplKind, project: string): string {
   const c = views.settings?.claude
   if (!c) return ''
+  if (kind === 'trello') return c.trelloRules.find((r) => r.board.toLowerCase() === project.toLowerCase())?.prompt.trim() || c.trelloPrompt
   const rule = c.projects.find((p) => p.key === project)
   return kind === 'pr' ? rule?.prPrompt.trim() || c.defaultPrPrompt : rule?.prompt.trim() || c.defaultPrompt
 }
 
 /** Cartella in uso per un progetto (regola del progetto, altrimenti il default). */
-export function currentFolder(project: string): string {
+export function currentFolder(project: string, kind: TplKind = 'issue'): string {
   const c = views.settings?.claude
   if (!c) return ''
+  if (kind === 'trello') return c.trelloRules.find((r) => r.board.toLowerCase() === project.toLowerCase())?.folder.trim() || c.defaultFolder
   return c.projects.find((p) => p.key === project)?.folder.trim() || c.defaultFolder
 }
 
@@ -23,7 +25,18 @@ export async function saveTemplate(kind: TplKind, project: string, text: string,
   if (!s) return 'Impostazioni non caricate'
   const c = s.claude
   const f = folder.trim()
-  if (!project) {
+  if (kind === 'trello') {
+    if (!project) c.trelloPrompt = text
+    else {
+      let rule = c.trelloRules.find((r) => r.board.toLowerCase() === project.toLowerCase())
+      if (!rule) {
+        c.trelloRules.push({ board: project, folder: '', prompt: '' })
+        rule = c.trelloRules[c.trelloRules.length - 1] // il proxy reattivo, non l'oggetto grezzo
+      }
+      rule.prompt = text === c.trelloPrompt ? '' : text
+      rule.folder = f === c.defaultFolder.trim() ? '' : f
+    }
+  } else if (!project) {
     if (kind === 'pr') c.defaultPrPrompt = text
     else c.defaultPrompt = text
     c.defaultFolder = f

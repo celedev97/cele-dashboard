@@ -4,6 +4,7 @@
   import { trelloFilter, trelloGroups, type TrelloGroup } from '../lib/trello'
   import type { TrelloCard } from '@shared/types'
   import Panel from './Panel.svelte'
+  import ClaudeButton from './ClaudeButton.svelte'
   import TrelloCardModal from './TrelloCardModal.svelte'
 
   let { cardId = '' }: { cardId?: string } = $props()
@@ -73,6 +74,10 @@
   const COLORS: Record<string, string> = { green: '#3fb950', yellow: '#d29922', orange: '#e0813a', red: '#f85149', purple: '#a371f7', blue: '#4c8dff', sky: '#38b6e0', lime: '#8bc34a', pink: '#e86fb0', black: '#6b7280' }
   const initials = (n: string): string => n.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()
 
+  async function openClaude(c: TrelloCard, template?: string, folder?: string): Promise<void> {
+    const res = await window.api.openTrelloInClaude({ id: c.id, title: c.name, url: c.url, desc: c.desc, board: c.board, list: c.list, labels: c.labels.map((l) => l.name || l.color), due: c.due, template, folder })
+    error = res.ok ? null : res.error
+  }
   let openId = $state<string | null>(null)
   let error = $state<string | null>(null)
 
@@ -145,7 +150,10 @@
                 ondragstart={(e) => { dragId = c.id; e.dataTransfer?.setData('application/x-trello-card', c.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move' }}
                 ondragend={() => { dragId = null; over = '' }}>
                 {@render labelsOf(c)}
-                <button class="link title" onclick={() => (openId = c.id)}>{c.name}</button>
+                <div class="trow">
+                  <button class="link title" onclick={() => (openId = c.id)}>{c.name}</button>
+                  <ClaudeButton small kind="trello" project={c.board} label="Apri {c.name} in Claude" open={(t, f) => openClaude(c, t, f)} />
+                </div>
                 {#if due || c.checkTotal || (filters.who !== 'me' && c.memberNames.length)}
                   <div class="foot">
                     {#if due}<span class="due {due.cls}" title="Scadenza">{due.text}</span>{/if}
@@ -175,6 +183,7 @@
         {#each g.cards as c (c.id)}
           {@const due = dueInfo(c.due, c.dueComplete)}
           <li>
+            <ClaudeButton small kind="trello" project={c.board} label="Apri {c.name} in Claude" open={(t, f) => openClaude(c, t, f)} />
             <div class="main">
               <button class="link title" onclick={() => (openId = c.id)}>{c.name}</button>
               <div class="meta">
@@ -227,6 +236,8 @@
   .tile { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; gap: 5px; cursor: grab; }
   .tile.drag { opacity: .4; }
   .tile .title { font-size: 13px; line-height: 1.3; }
+  .trow { display: flex; gap: 4px; align-items: flex-start; justify-content: space-between; }
+  .trow .title { flex: 1; min-width: 0; }
   .foot { display: flex; gap: 8px; align-items: center; }
   .who { font-size: 11px; color: var(--muted); }
   .addc { text-align: left; font-size: 12px; color: var(--muted); }

@@ -216,6 +216,28 @@
         </div>
       {/each}
       <button onclick={() => form!.claude.projects.push({ key: '', folder: '', prompt: '', prPrompt: '' })}>+ Aggiungi progetto</button>
+
+      <h3>Card Trello</h3>
+      <p class="hint">
+        Il tasto sulle card Trello usa questo prompt. Placeholder: <code>{'{title}'}</code> <code>{'{url}'}</code> <code>{'{desc}'}</code> <code>{'{board}'}</code> <code>{'{list}'}</code> <code>{'{labels}'}</code> <code>{'{due}'}</code> <code>{'{checklist}'}</code>.
+        Le regole per board (nome esatto) sostituiscono prompt e cartella; si possono anche creare col tasto destro sul tasto Claude di una card.
+      </p>
+      <label>Prompt di default (card Trello)
+        <textarea rows="3" bind:value={form.claude.trelloPrompt} spellcheck="false"></textarea>
+      </label>
+      <div class="grid head"><span>Board</span><span>Cartella</span><span>Prompt</span><span></span></div>
+      {#each form.claude.trelloRules as r, idx (idx)}
+        <div class="grid">
+          <input bind:value={r.board} placeholder="Nome della board" />
+          <div class="row">
+            <input bind:value={r.folder} placeholder="(default)" />
+            <button onclick={() => browse(r.folder, (v) => (r.folder = v))}>…</button>
+          </div>
+          <input bind:value={r.prompt} placeholder="(default Trello)" />
+          <button onclick={() => form!.claude.trelloRules.splice(idx, 1)} title="Rimuovi">✕</button>
+        </div>
+      {/each}
+      <button onclick={() => form!.claude.trelloRules.push({ board: '', folder: '', prompt: '' })}>+ Aggiungi board</button>
     </section>
     {/if}
 

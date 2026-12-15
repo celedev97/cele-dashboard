@@ -75,6 +75,8 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: 'tutto', icon: '🗂', name: 'Tutto', mode: 'exclude', statuses: [], changedThisWeek: false, projects: [] }
   ],
   claude: {
+    trelloPrompt: 'Card Trello "{title}" ({board} > {list}): {url}\n\n{desc}\n\n{checklist}',
+    trelloRules: [],
     defaultFolder: '',
     defaultPrompt: '{url}',
     defaultPrPrompt: '{url}',
@@ -126,6 +128,10 @@ function sanitize(raw: any): Settings {
     toggl: { projectByJiraKey: map, defaultMinutes: Number.isInteger(dm) && dm >= 5 && dm <= 480 ? dm : 30 },
     jiraViews: sanitizeViews(raw?.jiraViews),
     claude: {
+      trelloPrompt: str(c.trelloPrompt, DEFAULT_SETTINGS.claude.trelloPrompt),
+      trelloRules: Array.isArray(c.trelloRules)
+        ? c.trelloRules.map((r: any) => ({ board: str(r?.board, '').trim(), folder: str(r?.folder, '').trim(), prompt: str(r?.prompt, '') })).filter((r: { board: string }) => r.board)
+        : [],
       defaultFolder: str(c.defaultFolder, ''),
       defaultPrompt: str(c.defaultPrompt, DEFAULT_SETTINGS.claude.defaultPrompt),
       defaultPrPrompt: str(c.defaultPrPrompt, DEFAULT_SETTINGS.claude.defaultPrPrompt),

@@ -1,7 +1,8 @@
 import { shell } from 'electron'
-import type { ClaudeIssueRef, ClaudePrRef } from '../../shared/types'
+import type { ClaudeIssueRef, ClaudePrRef, ClaudeTrelloRef } from '../../shared/types'
 import { getCredential } from '../credentials'
 import { loadSettings } from '../settings'
+import { trelloChecklists } from './trello'
 
 const KEY_RE = /^([A-Z][A-Z0-9_]*)-\d+$/
 
@@ -44,6 +45,31 @@ export async function openPrInClaude(pr: ClaudePrRef): Promise<void> {
     .replaceAll('{number}', String(pr.number))
     .replaceAll('{repo}', String(pr.repo ?? ''))
   await launch(prompt, pr.folder?.trim() || rule?.folder.trim() || claude.defaultFolder.trim())
+}
+
+/** Come le altre ma per una card Trello: template e cartella dalla regola della board (per nome), altrimenti i default. */
+export async function openTrelloInClaude(c: ClaudeTrelloRef): Promise<void> {
+  if (!/^https:\/\//.test(String(c.url))) throw new Error('URL della card non valido')
+  const { claude } = loadSettings()
+  const board = String(c.board ?? '')
+  const rule = claude.trelloRules.find((r) => r.board.toLowerCase() === board.toLowerCase())
+  const template = c.template?.trim() || rule?.prompt.trim() || claude.trelloPrompt.trim() || '{url}'
+  // le checklist non sono nei dati della dashboard: si leggono solo se il template le usa
+  let checklist = ''
+  if (template.includes('{checklist}') && /^[0-9a-f]{24}$/.test(String(c.id))) {
+    const lists = await trelloChecklists(c.id).catch(() => [])
+    checklist = lists.map((l) => `${l.name}:\n${l.items.map((i) => `- [${i.done ? 'x' : ' '}] ${i.name}`).join('\n')}`).join('\n\n')
+  }
+  const prompt = template
+    .replaceAll('{checklist}', checklist.slice(0, 4000))
+    .replaceAll('{title}', String(c.title ?? '').slice(0, 300))
+    .replaceAll('{url}', c.url)
+    .replaceAll('{desc}', String(c.desc ?? '').slice(0, 4000))
+    .replaceAll('{board}', board)
+    .replaceAll('{list}', String(c.list ?? ''))
+    .replaceAll('{labels}', (c.labels ?? []).join(', '))
+    .replaceAll('{due}', c.due ? new Date(c.due).toLocaleString('it-IT') : '')
+  await launch(prompt, c.folder?.trim() || rule?.folder.trim() || claude.defaultFolder.trim())
 }
 
 async function launch(prompt: string, folder: string): Promise<void> {
