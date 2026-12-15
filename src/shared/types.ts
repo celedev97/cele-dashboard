@@ -229,6 +229,8 @@ export interface DashboardApi {
   saveCredentials: (c: CredentialsInput) => Promise<Section<CredentialsInfo>>
   exportBackup: (pass: string, withSettings: boolean) => Promise<Section<string | null>>
   importBackup: (pass: string) => Promise<Section<{ credentials: boolean; settings: boolean } | null>>
+  /** versione installata ('dev' nelle build di sviluppo) */
+  appVersion: () => Promise<string>
   checkUpdate: () => Promise<Section<UpdateInfo>>
   installUpdate: () => Promise<Section<null>>
   onUpdateProgress: (cb: (percent: number) => void) => () => void

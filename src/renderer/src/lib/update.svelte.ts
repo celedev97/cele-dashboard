@@ -9,6 +9,10 @@ let progress = $state(0)
 /** il dialogo si apre da solo all'avvio (se non saltata) o su richiesta */
 let dialog = $state(false)
 
+// versione installata: disponibile subito, senza rete
+let version = $state('')
+void window.api.appVersion().then((v) => { version = v })
+
 window.api.onUpdateProgress((p) => { progress = p })
 
 async function check(manual: boolean): Promise<void> {
@@ -24,6 +28,7 @@ async function check(manual: boolean): Promise<void> {
 }
 
 export const update = {
+  get version() { return version },
   get info() { return info },
   get checking() { return checking },
   get error() { return error },

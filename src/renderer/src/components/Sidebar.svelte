@@ -1,6 +1,7 @@
 <script lang="ts">
   import { refreshAll, anyLoading } from '../lib/store.svelte'
   import { layout } from '../lib/layout.svelte'
+  import { update } from '../lib/update.svelte'
   let { page, onpage, nav }: { page: 'dashboard' | 'settings'; onpage: (p: 'dashboard' | 'settings') => void; nav: (go: () => void) => void } = $props()
 
   let collapsed = $state(localStorage.getItem('sidebar.collapsed') === '1')
@@ -33,6 +34,9 @@
   <button class="item" title={collapsed ? 'Espandi la sidebar' : 'Comprimi la sidebar'} aria-label={collapsed ? 'Espandi la sidebar' : 'Comprimi la sidebar'} onclick={() => (collapsed = !collapsed)}>
     <span class="ic">{collapsed ? '»' : '«'}</span>{#if !collapsed}<span class="t">Comprimi</span>{/if}
   </button>
+  {#if update.version}
+    <span class="ver" title={update.version === 'dev' ? 'Build di sviluppo' : `Cele Work ${update.version}`}>{update.version === 'dev' ? 'dev' : collapsed ? update.version.split('.').slice(0, 2).join('.') : `v${update.version}`}</span>
+  {/if}
 </nav>
 
 <style>
@@ -44,6 +48,7 @@
   .ic { width: 20px; flex: none; text-align: center; font-size: 15px; }
   .t { overflow: hidden; text-overflow: ellipsis; }
   .grow { flex: 1; }
+  .ver { color: var(--muted); font-size: 11px; padding: 4px 8px; opacity: .7; white-space: nowrap; }
   .dashes { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; }
   .add { opacity: .7; }
   .spin { display: inline-block; animation: spin .8s linear infinite; }

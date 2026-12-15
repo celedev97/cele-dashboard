@@ -182,7 +182,7 @@
     {:else if tab === 'info'}
     <section>
       <h3>Cele Work</h3>
-      <p class="hint">Versione installata: <b>{update.info?.current ?? '...'}</b>{#if update.info && !update.info.packaged} (build di sviluppo: nessun controllo aggiornamenti){/if}</p>
+      <p class="hint">Versione installata: <b>{update.version || '...'}</b>{#if update.info && !update.info.packaged} (build di sviluppo: nessun controllo aggiornamenti){/if}</p>
       <label class="on" style="margin-bottom:10px"><input type="checkbox" bind:checked={form.updates.auto} /> Controlla gli aggiornamenti all'avvio</label>
       <div class="row">
         <button onclick={() => update.checkNow()} disabled={update.checking}>{update.checking ? 'Controllo...' : 'Cerca aggiornamenti'}</button>

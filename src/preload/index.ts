@@ -21,6 +21,7 @@ const api: DashboardApi = {
   saveCredentials: (c) => ipcRenderer.invoke('credentials:save', c),
   exportBackup: (p, s) => ipcRenderer.invoke('backup:export', p, s),
   importBackup: (p) => ipcRenderer.invoke('backup:import', p),
+  appVersion: () => ipcRenderer.invoke('app:version'),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdateProgress: (cb) => {
