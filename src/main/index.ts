@@ -52,6 +52,8 @@ function registerIpc(): void {
   })
 }
 
+let mainWindow: BrowserWindow | null = null
+
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1100,
@@ -67,6 +69,8 @@ function createWindow(): void {
     if (/^https:\/\//.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
+  mainWindow = win
+  win.on('closed', () => { mainWindow = null })
   if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
@@ -74,7 +78,18 @@ function createWindow(): void {
 // dati utente sempre in %APPDATA%\cele-work, qualunque sia il nome del prodotto (Cele Work)
 app.setPath('userData', join(app.getPath('appData'), 'cele-work'))
 
+// una sola istanza: se ce n'e' gia' una, questa esce e quella aperta torna in primo piano
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) app.quit()
+app.on('second-instance', () => {
+  if (!mainWindow) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+})
+
 app.whenReady().then(() => {
+  if (!gotLock) return
   loadEnv()
   migrateFromEnv()
   registerIpc()
