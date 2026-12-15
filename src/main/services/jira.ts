@@ -41,12 +41,20 @@ export async function fetchJiraIssues(): Promise<JiraIssue[]> {
   // Oltre alle issue aperte servono quelle con un cambio di stato questa settimana (anche chiuse), per le viste "fatto".
   const jql = optionalCredential('jira', 'jql') || `assignee = currentUser() AND (statusCategory != Done OR status CHANGED AFTER "${monday}") ORDER BY updated DESC`
   const [issues, changed] = await Promise.all([
-    search(ctx, jql, ['summary', 'status', 'priority', 'issuetype', 'project']),
+    search(ctx, jql, ['summary', 'status', 'priority', 'issuetype', 'project', 'parent']),
     search(ctx, `assignee = currentUser() AND status CHANGED AFTER "${monday}"`, ['summary'])
   ])
   const changedKeys = new Set(changed.map((i) => i.key as string))
 
+  // il parent e' un'epica solo se il suo tipo e' di livello 1 (i sub-task hanno come parent una storia)
+  const epicOf = (i: any): { epicKey?: string; epicName?: string } => {
+    const p = i.fields.parent
+    if (!p || p.fields?.issuetype?.hierarchyLevel !== 1) return {}
+    return { epicKey: p.key, epicName: p.fields?.summary ?? p.key }
+  }
+
   return issues.map((i) => ({
+    ...epicOf(i),
     key: i.key,
     summary: i.fields.summary,
     status: i.fields.status?.name ?? '',

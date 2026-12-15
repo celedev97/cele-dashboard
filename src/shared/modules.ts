@@ -89,7 +89,9 @@ export const MODULES: ModuleManifest[] = [
       { key: 'token', label: 'Token API', secret: true, env: 'JIRA_API_TOKEN' },
       { key: 'jql', label: 'JQL personalizzata', optional: true, placeholder: 'vuota = tue issue aperte + con cambio di stato questa settimana', env: 'JIRA_JQL' }
     ],
-    cards: [{ type: 'jira.issues', name: 'Issue Jira', description: 'Le tue issue con le viste (preset di filtri) scelte in testa alla card.', configFields: [TITLE, { key: 'viewIds', label: 'Viste mostrate', kind: 'jiraViews', hint: 'Nessuna spuntata = tutte. Le viste si creano in Impostazioni > Viste Jira.' }] }]
+    cards: [{ type: 'jira.issues', name: 'Issue Jira', description: 'Le tue issue con le viste (preset di filtri) scelte in testa alla card.', configFields: [TITLE, { key: 'viewIds', label: 'Viste mostrate', kind: 'jiraViews', hint: 'Nessuna spuntata = tutte. Le viste si creano in Impostazioni > Viste Jira.' },
+      { key: 'showEpic', label: 'Epica', kind: 'select', options: [{ value: 'no', label: 'Non mostrare' }, { value: 'yes', label: 'Mostra il nome dell\'epica' }] },
+      { key: 'groupEpic', label: 'Raggruppa per epica', kind: 'select', hint: 'Solo con l\'epica mostrata.', options: [{ value: 'no', label: 'No' }, { value: 'yes', label: 'Si' }] }] }]
   },
   {
     id: 'github',

@@ -43,6 +43,20 @@
   })
   const hidden = $derived(override ? new Set(override.map((x) => x.toLowerCase())) : active ? hiddenFor(active, s.data ?? []) : new Set<string>())
   const visible = $derived(active ? filterByView(s.data ?? [], active, hidden) : (s.data ?? []))
+  const showEpic = $derived(layout.config<string>(cardId, 'showEpic') === 'yes')
+  const groupEpic = $derived(showEpic && layout.config<string>(cardId, 'groupEpic') === 'yes')
+  // gruppi per epica (ordine di prima comparsa); le storie senza epica vanno in fondo
+  const epicGroups = $derived.by(() => {
+    const m = new Map<string, { key: string; name: string; url: string; items: typeof visible }>()
+    const none: typeof visible = []
+    for (const i of visible) {
+      if (!i.epicKey) { none.push(i); continue }
+      const g = m.get(i.epicKey) ?? { key: i.epicKey, name: i.epicName ?? i.epicKey, url: i.url.replace(/\/browse\/.*$/, '/browse/' + i.epicKey), items: [] }
+      g.items.push(i)
+      m.set(i.epicKey, g)
+    }
+    return { groups: [...m.values()], none }
+  })
   function toggleStatus(status: string): void {
     const set = new Set(hidden)
     const k = status.toLowerCase()
@@ -51,6 +65,14 @@
     override = [...set]
   }
 </script>
+
+{#snippet row(i: (typeof visible)[number])}
+  {@const col = statusColors(i.status, i.statusCategory)}
+  <ClaudeButton kind="issue" project={i.project} label="Apri {i.key} in Claude" open={(t, f) => openClaude(i.key, i.summary, t, f)} />
+  <button class="link key" onclick={() => window.api.openExternal(i.url)}>{i.key}</button>
+  <span class="sum">{i.summary}{#if showEpic && !groupEpic && i.epicName}<span class="epic" title="Epica {i.epicKey}">{i.epicName}</span>{/if}</span>
+  <span class="badge" style="background:{col.bg};color:{col.fg}">{i.status}</span>
+{/snippet}
 
 <Panel title="{layout.heading(cardId, 'Jira')}{s.data ? ` (${visible.length}/${s.data.length})` : ''}" loading={s.loading} error={s.error} onrefresh={s.refresh}>
   {#if shown.length > 1}
@@ -75,17 +97,28 @@
   {/if}
   {#if claudeError}<p class="err">{claudeError}</p>{/if}
   <ul>
-    {#each visible as i (i.key)}
-      {@const col = statusColors(i.status, i.statusCategory)}
-      <li draggable="true" ondragstart={(e) => dragStart(e, i.key, i.summary)} title="Trascina su Toggl per creare una entry">
-        <ClaudeButton kind="issue" project={i.project} label="Apri {i.key} in Claude" open={(t, f) => openClaude(i.key, i.summary, t, f)} />
-        <button class="link key" onclick={() => window.api.openExternal(i.url)}>{i.key}</button>
-        <span class="sum">{i.summary}</span>
-        <span class="badge" style="background:{col.bg};color:{col.fg}">{i.status}</span>
-      </li>
+    {#if groupEpic}
+      {#each [...epicGroups.groups, ...(epicGroups.none.length ? [{ key: '', name: 'Senza epica', url: '', items: epicGroups.none }] : [])] as g (g.key)}
+        <li class="egroup">
+          <div class="ehead">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z" /></svg>
+            {#if g.key}<button class="link" onclick={() => window.api.openExternal(g.url)} title={g.key}>{g.name}</button>{:else}{g.name}{/if}
+            <b>{g.items.length}</b>
+          </div>
+          {#each g.items as i (i.key)}
+            <div class="erow" draggable="true" role="listitem" ondragstart={(e) => dragStart(e, i.key, i.summary)} title="Trascina su Toggl per creare una entry">{@render row(i)}</div>
+          {/each}
+        </li>
+      {:else}
+        <li class="empty">Nessuna issue con questi filtri</li>
+      {/each}
     {:else}
-      <li class="empty">Nessuna issue con questi filtri</li>
-    {/each}
+      {#each visible as i (i.key)}
+        <li draggable="true" ondragstart={(e) => dragStart(e, i.key, i.summary)} title="Trascina su Toggl per creare una entry">{@render row(i)}</li>
+      {:else}
+        <li class="empty">Nessuna issue con questi filtri</li>
+      {/each}
+    {/if}
   </ul>
 </Panel>
 
@@ -103,6 +136,11 @@
   .err { color: var(--bad); font-size: 13px; margin: 0 0 8px; }
   ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
   li { cursor: grab; display: flex; gap: 8px; align-items: center; padding: 7px 2px; border-top: 1px solid var(--border); }
+  li.egroup { display: block; padding: 6px 0 2px; cursor: default; }
+  .ehead { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #b9a2ff; margin-bottom: 2px; }
+  .ehead b { font-weight: 500; opacity: .65; }
+  .erow { cursor: grab; display: flex; gap: 8px; align-items: center; padding: 6px 0 6px 10px; margin-left: 6px; border-left: 2px solid #4a3a85; }
+  .epic { margin-left: 8px; font-size: 11px; border-radius: 6px; padding: 1px 6px; background: #2a2147; color: #b9a2ff; white-space: nowrap; }
   .empty { color: var(--muted); }
   .key { width: 76px; color: var(--muted); font-size: 12px; flex: none; }
   .sum { flex: 1; min-width: 0; }

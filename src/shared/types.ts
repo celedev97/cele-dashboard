@@ -7,6 +7,9 @@ export interface JiraIssue {
   type: string
   project: string
   url: string
+  /** epica di appartenenza (parent di livello epica), se c'e' */
+  epicKey?: string
+  epicName?: string
   /** true se lo stato e' cambiato da lunedi' di questa settimana */
   statusChangedThisWeek: boolean
 }
