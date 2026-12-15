@@ -3,7 +3,7 @@
   import { toggl as s, togglMeta as meta, refreshTogglAll } from '../lib/store.svelte'
   import { views } from '../lib/views.svelte'
   import { hms, entryLabel, readableOn, durShort } from '../lib/format'
-  import { workdayStatus, trackedSeconds, blocks, gaps, layoutColumns, windowBounds, TARGET_SECONDS, START_HOUR, END_HOUR } from '../lib/workday'
+  import { workdayStatus, coverage, blocks, gaps, layoutColumns, windowBounds, TARGET_SECONDS, START_HOUR, END_HOUR } from '../lib/workday'
   import EntryEditModal from './EntryEditModal.svelte'
   import TogglStats from './TogglStats.svelte'
 
@@ -27,6 +27,7 @@
   let jiraPrefix = $state<string | null>(null)
   // modifiche locali in corso (drag) prima del salvataggio
   let edits = $state<Record<number, { startMs: number; stopMs: number | null }>>({})
+  let saving = $state<Record<number, boolean>>({})
 
   $effect(() => {
     const refresh = setInterval(s.refresh, 60_000)
@@ -45,8 +46,9 @@
       return o ? { ...e, startMs: o.startMs, stopMs: o.stopMs, seconds: o.stopMs ? Math.round((o.stopMs - o.startMs) / 1000) : e.seconds } : e
     })
   )
-  const tracked = $derived(trackedSeconds(entries, now))
-  const w = $derived(workdayStatus(tracked, now))
+  const cov = $derived(coverage(entries, now))
+  const tracked = $derived(cov.coveredSeconds)
+  const w = $derived(workdayStatus(cov, now))
   const bl = $derived(blocks(entries, now))
   const gp = $derived(gaps(entries, now))
   const cols = $derived(layoutColumns(bl))
@@ -66,8 +68,15 @@
   }
 
   // ---------- scrittura ----------
+  // Gli oggetti di $state sono Proxy e non passano per l'IPC (structured clone): si inviano sempre snapshot.
+  // Ritorna il messaggio d'errore, mai eccezioni; i dati locali cambiano solo se Toggl risponde 200.
   async function saveEntry(input: TogglUpdateInput): Promise<string | null> {
-    const res = await window.api.togglUpdate(input)
+    let res
+    try {
+      res = await window.api.togglUpdate($state.snapshot(input))
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e)
+    }
     if (!res.ok) return res.error
     s.update((d) => ({ ...d, entries: d.entries.map((e) => (e.id === res.data.id ? res.data : e)) }))
     return null
@@ -88,7 +97,12 @@
   }
   async function saveFromModal(input: TogglUpdateInput): Promise<string | null> {
     if (editing && editing.id === 0) {
-      const res = await window.api.togglCreate({ description: input.description, startMs: input.startMs, stopMs: input.stopMs as number, projectId: input.projectId, tagIds: input.tagIds })
+      let res
+      try {
+        res = await window.api.togglCreate({ description: input.description, startMs: input.startMs, stopMs: input.stopMs as number, projectId: input.projectId, tagIds: [...input.tagIds] })
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e)
+      }
       if (!res.ok) return res.error
       s.update((d) => ({ ...d, entries: [...d.entries, res.data] }))
       // prima volta per questo progetto Jira: ricorda la scelta
@@ -143,12 +157,15 @@
     if (!ed || d.entry.running) { clear(d.entry.id); return }
     if (ed.startMs === d.entry.startMs && ed.stopMs === d.entry.stopMs) { clear(d.entry.id); return }
     actionError = ''
+    saving = { ...saving, [d.entry.id]: true } // il blocco resta "in attesa" finche' Toggl non risponde
     const err = await saveEntry({
       id: d.entry.id, workspaceId: d.entry.workspaceId, description: d.entry.description,
-      startMs: ed.startMs, stopMs: ed.stopMs, projectId: d.entry.projectId, tagIds: d.entry.tagIds
+      startMs: ed.startMs, stopMs: ed.stopMs, projectId: d.entry.projectId, tagIds: [...d.entry.tagIds]
     })
-    if (err) actionError = err
-    clear(d.entry.id)
+    const { [d.entry.id]: _done, ...rest } = saving
+    saving = rest
+    clear(d.entry.id) // se err: torna ai valori di Toggl; se ok: s.update ha gia' applicato la risposta
+    if (err) actionError = `Modifica non salvata su Toggl: ${err}`
   }
   function clear(id: number): void {
     const { [id]: _drop, ...rest } = edits
@@ -191,6 +208,7 @@
   <div class="top">
     <div class="sum">
       <b class="big">{hms(tracked)}</b><span class="m">&nbsp;su {hms(TARGET_SECONDS)}</span>
+      {#if cov.overlapSeconds >= 60}<span class="late" title="Entry sovrapposte: il tempo in comune conta una volta sola">&nbsp;· {hms(cov.overlapSeconds)} sovrapposte</span>{/if}
       {#if s.data}
         {#if w.finished}<span class="ok">&nbsp;· giornata completa</span>
         {:else}
@@ -244,7 +262,7 @@
           {@const pos = cols.get(b.entry.id) ?? { col: 0, cols: 1 }}
           {@const lines = Math.max(1, Math.floor((heightPx - 6) / 15))}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="vblk" class:live={b.entry.running} class:fixed={b.entry.running}
+          <div class="vblk" class:pending={saving[b.entry.id]} class:live={b.entry.running} class:fixed={b.entry.running}
             style="top:{pc(b.from)};height:{pc(b.to - b.from)};left:{pc(pos.col / pos.cols)};width:{pc(1 / pos.cols)};background:{bg};color:{readableOn(bg)}"
             title="{entryLabel(b.entry.description)} · {hms(b.entry.seconds)}{pr ? ` · ${pr.name}` : ''}"
             onpointerdown={(e) => down(e, b.entry, 'move')} onpointermove={move} onpointerup={up} onpointercancel={() => { drag = null; clear(b.entry.id) }}>
@@ -261,7 +279,7 @@
       </div>
     </div>
     </div>
-    <TogglStats {entries} {now} {tracked} status={w} {gapList} projects={meta.data?.projects ?? []} />
+    <TogglStats {entries} {now} {tracked} {cov} status={w} {gapList} projects={meta.data?.projects ?? []} />
     </div>
   {/if}
 </section>
@@ -300,6 +318,7 @@
   .lane { cursor: copy; position: absolute; left: 46px; right: 0; top: 0; bottom: 0; }
   .vblk { position: absolute; border-radius: 5px; padding: 1px 8px; font-size: 12px; overflow: hidden; border: 1px solid #14161b; cursor: grab; touch-action: none; user-select: none; }
   .vblk.fixed { cursor: pointer; }
+  .vblk.pending { opacity: .55; pointer-events: none; }
   .vblk:active { cursor: grabbing; }
   .vblk .p { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
   .vblk .t { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; word-break: break-word; }

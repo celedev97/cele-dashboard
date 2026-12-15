@@ -1,6 +1,6 @@
 <script lang="ts">
   import { jira as s } from '../lib/store.svelte'
-  import { views, filterByView } from '../lib/views.svelte'
+  import { views, filterByView, baseIssues } from '../lib/views.svelte'
   import { statusColors } from '../lib/badge'
   import Panel from './Panel.svelte'
   import ClaudeIcon from './ClaudeIcon.svelte'
@@ -19,7 +19,7 @@
   // chip: stati presenti nei progetti della vista (con le esclusioni correnti applicate sopra)
   const chips = $derived.by(() => {
     const v = views.active
-    const base = v ? filterByView(s.data ?? [], v, new Set()) : (s.data ?? [])
+    const base = v ? baseIssues(s.data ?? [], v) : (s.data ?? [])
     const counts = new Map<string, { n: number; cat: string }>()
     for (const i of base) counts.set(i.status, { n: (counts.get(i.status)?.n ?? 0) + 1, cat: i.statusCategory })
     return [...counts].sort((a, b) => a[0].localeCompare(b[0]))
@@ -28,7 +28,7 @@
   const visible = $derived(views.active ? filterByView(s.data ?? [], views.active, hidden) : (s.data ?? []))
 </script>
 
-<Panel title="Jira{views.active ? ` · ${views.active.name}` : ''}{s.data ? ` (${visible.length}/${s.data.length})` : ''}" loading={s.loading} error={s.error} onrefresh={s.refresh}>
+<Panel title="Jira{views.active ? ` · ${views.active.name}` : ''}{views.active?.changedThisWeek ? ' · stato cambiato questa settimana' : ''}{s.data ? ` (${visible.length}/${s.data.length})` : ''}" loading={s.loading} error={s.error} onrefresh={s.refresh}>
   {#if chips.length}
     <div class="filters" title="Clic su uno stato per escluderlo o includerlo">
       {#each chips as [status, c] (status)}

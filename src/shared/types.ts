@@ -7,6 +7,8 @@ export interface JiraIssue {
   type: string
   project: string
   url: string
+  /** true se lo stato e' cambiato da lunedi' di questa settimana */
+  statusChangedThisWeek: boolean
 }
 
 export interface TogglEntry {
@@ -127,6 +129,8 @@ export interface JiraView {
   /** exclude: nasconde gli stati elencati; include: mostra solo quelli elencati (lista vuota = tutti) */
   mode: 'exclude' | 'include'
   statuses: string[]
+  /** mostra solo issue con un cambio di stato questa settimana */
+  changedThisWeek: boolean
   /** vuoto = tutti i progetti */
   projects: string[]
 }

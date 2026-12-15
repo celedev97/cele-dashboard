@@ -6,8 +6,9 @@ import type { JiraView, Settings } from '../shared/types'
 export const DEFAULT_SETTINGS: Settings = {
   toggl: { projectByJiraKey: {}, defaultMinutes: 30 },
   jiraViews: [
-    { id: 'da-fare', name: 'Da fare', mode: 'exclude', statuses: ['Developed', 'Merge request'], projects: [] },
-    { id: 'tutto', name: 'Tutto', mode: 'exclude', statuses: [], projects: [] }
+    { id: 'da-fare', name: 'Da fare', mode: 'exclude', statuses: ['Developed', 'Merge request'], changedThisWeek: false, projects: [] },
+    { id: 'fatto', name: 'Fatto (settimana)', mode: 'include', statuses: ['Verified'], changedThisWeek: true, projects: [] },
+    { id: 'tutto', name: 'Tutto', mode: 'exclude', statuses: [], changedThisWeek: false, projects: [] }
   ],
   claude: {
     defaultFolder: '',
@@ -35,7 +36,7 @@ function sanitizeViews(raw: any): JiraView[] {
     let id = typeof v?.id === 'string' && v.id ? v.id : `vista-${i}`
     while (seen.has(id)) id += '-'
     seen.add(id)
-    views.push({ id, name, mode: v.mode === 'include' ? 'include' : 'exclude', statuses: strList(v.statuses ?? v.excludedStatuses), projects: strList(v.projects).map((p) => p.toUpperCase()) })
+    views.push({ id, name, mode: v.mode === 'include' ? 'include' : 'exclude', statuses: strList(v.statuses ?? v.excludedStatuses), changedThisWeek: v.changedThisWeek === true, projects: strList(v.projects).map((p) => p.toUpperCase()) })
   })
   return views.length ? views : structuredClone(DEFAULT_SETTINGS.jiraViews)
 }

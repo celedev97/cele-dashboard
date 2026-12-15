@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { TogglEntry, TogglProject } from '@shared/types'
   import { hms, durShort } from '../lib/format'
-  import { groupSeconds, windowBounds, TARGET_SECONDS, type WorkdayStatus } from '../lib/workday'
+  import { groupSeconds, windowBounds, TARGET_SECONDS, type WorkdayStatus, type Coverage } from '../lib/workday'
 
-  let { entries, now, tracked, status, gapList, projects }: {
+  let { entries, now, tracked, cov, status, gapList, projects }: {
     entries: TogglEntry[]
     now: Date
     tracked: number
+    cov: Coverage
     status: WorkdayStatus
     gapList: { startMs: number; endMs: number; minutes: number }[]
     projects: TogglProject[]
@@ -27,11 +28,13 @@
   <div class="card">
     <h3>Giornata</h3>
     <dl>
-      <dt>Togglato</dt><dd>{hms(tracked)} / {hms(TARGET_SECONDS)}</dd>
+      <dt>Coperto 8-14</dt><dd>{hms(tracked)} / {hms(TARGET_SECONDS)}</dd>
       <dt>Atteso adesso</dt><dd>{hms(status.expectedSeconds)}</dd>
       <dt>Ritardo</dt><dd class:late={status.behindSeconds > 0}>{status.behindSeconds > 0 ? hms(status.behindSeconds) : 'nessuno'}</dd>
       <dt>Mancanti</dt><dd>{status.finished ? 'completa' : hms(status.remainingSeconds)}</dd>
       <dt>Chiusura stimata</dt><dd>{status.finished ? '-' : clock(closing.getTime())}</dd>
+      {#if cov.overlapSeconds >= 60}<dt>Sovrapposte</dt><dd class="late" title="Tempo togglato due volte nello stesso orario: non conta">{hms(cov.overlapSeconds)}</dd>{/if}
+      {#if cov.outsideSeconds >= 60}<dt>Fuori 8-14</dt><dd title="Non conta per il target">{hms(cov.outsideSeconds)}</dd>{/if}
     </dl>
   </div>
 

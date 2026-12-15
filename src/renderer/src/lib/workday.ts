@@ -21,22 +21,65 @@ export function windowBounds(now: Date): { start: number; end: number } {
   return { start: s.getTime(), end: e.getTime() }
 }
 
-export function workdayStatus(trackedSeconds: number, now: Date): WorkdayStatus {
+/**
+ * Copertura della giornata: i secondi realmente coperti nella finestra di lavoro, con le sovrapposizioni
+ * contate una volta sola (due entry nello stesso orario non valgono il doppio).
+ */
+export interface Coverage {
+  /** secondi coperti nella finestra 8-14, sovrapposizioni unite */
+  coveredSeconds: number
+  /** come sopra ma solo fino ad adesso (per il ritardo: l'entry futura non conta ancora) */
+  coveredUntilNowSeconds: number
+  /** secondi "in piu'" dovuti a entry sovrapposte dentro la finestra */
+  overlapSeconds: number
+  /** secondi togglati fuori dalla finestra 8-14 (non contano per il target) */
+  outsideSeconds: number
+}
+
+function unionMs(intervals: [number, number][]): number {
+  const sorted = intervals.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])
+  let total = 0
+  let curS = -Infinity
+  let curE = -Infinity
+  for (const [s, e] of sorted) {
+    if (s > curE) {
+      if (curE > curS) total += curE - curS
+      curS = s
+      curE = e
+    } else curE = Math.max(curE, e)
+  }
+  if (curE > curS) total += curE - curS
+  return total
+}
+
+export function coverage(entries: TogglEntry[], now: Date): Coverage {
+  const { start, end } = windowBounds(now)
+  const nowMs = now.getTime()
+  const all: [number, number][] = entries.map((e) => [e.startMs, e.stopMs ?? nowMs])
+  const inside = all.map(([s, e]) => [Math.max(s, start), Math.min(e, end)] as [number, number]).filter(([s, e]) => e > s)
+  const untilNow = inside.map(([s, e]) => [s, Math.min(e, nowMs)] as [number, number])
+  const covered = unionMs(inside)
+  const sumInside = inside.reduce((t, [s, e]) => t + (e - s), 0)
+  const sumAll = all.reduce((t, [s, e]) => t + Math.max(0, e - s), 0)
+  return {
+    coveredSeconds: covered / 1000,
+    coveredUntilNowSeconds: unionMs(untilNow) / 1000,
+    overlapSeconds: (sumInside - covered) / 1000,
+    outsideSeconds: (sumAll - sumInside) / 1000
+  }
+}
+
+export function workdayStatus(cov: Coverage, now: Date): WorkdayStatus {
   const { start, end } = windowBounds(now)
   const windowMs = end - start
   const elapsed = Math.min(Math.max(now.getTime() - start, 0), windowMs)
   const expectedSeconds = (elapsed / windowMs) * TARGET_SECONDS
   return {
     expectedSeconds,
-    behindSeconds: Math.max(0, expectedSeconds - trackedSeconds),
-    remainingSeconds: Math.max(0, TARGET_SECONDS - trackedSeconds),
-    finished: trackedSeconds >= TARGET_SECONDS
+    behindSeconds: Math.max(0, expectedSeconds - cov.coveredUntilNowSeconds),
+    remainingSeconds: Math.max(0, TARGET_SECONDS - cov.coveredSeconds),
+    finished: cov.coveredSeconds >= TARGET_SECONDS
   }
-}
-
-/** Secondi totali togglati: i timer in corso crescono fino a `now`. */
-export function trackedSeconds(entries: TogglEntry[], now: Date): number {
-  return entries.reduce((sum, e) => sum + (e.running ? Math.max(0, (now.getTime() - e.startMs) / 1000) : e.seconds), 0)
 }
 
 export interface Block {

@@ -1,23 +1,52 @@
 import type { JiraIssue } from '../../shared/types'
 import { requireEnv } from '../env'
 
-const DEFAULT_JQL = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC'
+/** Lunedi' di questa settimana (ora locale) come YYYY-MM-DD, per le clausole JQL sullo storico. */
+function mondayIso(): string {
+  const d = new Date()
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+interface Ctx {
+  base: string
+  headers: Record<string, string>
+}
+
+/** Esegue una ricerca JQL seguendo la paginazione (max 5 pagine da 100). */
+async function search(ctx: Ctx, jql: string, fields: string[]): Promise<any[]> {
+  const out: any[] = []
+  let nextPageToken: string | undefined
+  for (let page = 0; page < 5; page++) {
+    const res = await fetch(`${ctx.base}/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: ctx.headers,
+      body: JSON.stringify({ jql, maxResults: 100, fields, ...(nextPageToken ? { nextPageToken } : {}) })
+    })
+    if (!res.ok) throw new Error(`Jira ${res.status}: ${(await res.text()).slice(0, 200)}`)
+    const json = (await res.json()) as { issues: any[]; nextPageToken?: string }
+    out.push(...json.issues)
+    if (!json.nextPageToken) break
+    nextPageToken = json.nextPageToken
+  }
+  return out
+}
 
 export async function fetchJiraIssues(): Promise<JiraIssue[]> {
   const base = requireEnv('JIRA_BASE_URL').replace(/\/$/, '')
   const auth = Buffer.from(`${requireEnv('JIRA_EMAIL')}:${requireEnv('JIRA_API_TOKEN')}`).toString('base64')
-  const res = await fetch(`${base}/rest/api/3/search/jql`, {
-    method: 'POST',
-    headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({
-      jql: process.env.JIRA_JQL || DEFAULT_JQL,
-      maxResults: 100,
-      fields: ['summary', 'status', 'priority', 'issuetype', 'project']
-    })
-  })
-  if (!res.ok) throw new Error(`Jira ${res.status}: ${(await res.text()).slice(0, 200)}`)
-  const json = (await res.json()) as { issues: any[] }
-  return json.issues.map((i) => ({
+  const ctx: Ctx = { base, headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json', Accept: 'application/json' } }
+  const monday = mondayIso()
+
+  // Oltre alle issue aperte servono quelle con un cambio di stato questa settimana (anche chiuse), per le viste "fatto".
+  const jql = process.env.JIRA_JQL || `assignee = currentUser() AND (statusCategory != Done OR status CHANGED AFTER "${monday}") ORDER BY updated DESC`
+  const [issues, changed] = await Promise.all([
+    search(ctx, jql, ['summary', 'status', 'priority', 'issuetype', 'project']),
+    search(ctx, `assignee = currentUser() AND status CHANGED AFTER "${monday}"`, ['summary'])
+  ])
+  const changedKeys = new Set(changed.map((i) => i.key as string))
+
+  return issues.map((i) => ({
     key: i.key,
     summary: i.fields.summary,
     status: i.fields.status?.name ?? '',
@@ -25,6 +54,7 @@ export async function fetchJiraIssues(): Promise<JiraIssue[]> {
     priority: i.fields.priority?.name ?? '',
     type: i.fields.issuetype?.name ?? '',
     project: i.fields.project?.key ?? '',
-    url: `${base}/browse/${i.key}`
+    url: `${base}/browse/${i.key}`,
+    statusChangedThisWeek: changedKeys.has(i.key)
   }))
 }

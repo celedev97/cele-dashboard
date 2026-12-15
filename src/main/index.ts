@@ -40,6 +40,7 @@ function createWindow(): void {
     width: 1100,
     height: 760,
     autoHideMenuBar: true,
+    icon: join(__dirname, '../../build/icon.png'),
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
   })
   win.webContents.setWindowOpenHandler(({ url }) => {

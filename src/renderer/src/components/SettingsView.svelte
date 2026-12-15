@@ -7,7 +7,7 @@
   let { onclose }: { onclose: () => void } = $props()
 
   let form = $state<Settings | null>(null)
-  interface ViewForm { id: string; name: string; mode: 'exclude' | 'include'; statuses: string[]; projects: string[] }
+  interface ViewForm { id: string; name: string; mode: 'exclude' | 'include'; statuses: string[]; projects: string[]; changedThisWeek: boolean }
   let vf = $state<ViewForm[]>([])
   interface MapRow { key: string; projectId: string }
   let tmap = $state<MapRow[]>([])
@@ -19,7 +19,7 @@
   function load(s: Settings): void {
     form = s
     tmap = Object.entries(s.toggl.projectByJiraKey).map(([key, id]) => ({ key, projectId: String(id) }))
-    vf = s.jiraViews.map((v) => ({ id: v.id, name: v.name, mode: v.mode, statuses: [...v.statuses], projects: [...v.projects] }))
+    vf = s.jiraViews.map((v) => ({ id: v.id, name: v.name, mode: v.mode, statuses: [...v.statuses], projects: [...v.projects], changedThisWeek: v.changedThisWeek }))
   }
   $effect(() => { window.api.getSettings().then(load) })
 
@@ -28,6 +28,11 @@
     if (f) set(f)
     else set(current)
   }
+  type Tab = 'jira' | 'toggl' | 'claude'
+  const TABS: { id: Tab; label: string }[] = [{ id: 'jira', label: 'Viste Jira' }, { id: 'toggl', label: 'Toggl' }, { id: 'claude', label: 'Claude' }]
+  let tab = $state<Tab>((localStorage.getItem('settings.tab') as Tab) || 'jira')
+  $effect(() => { localStorage.setItem('settings.tab', tab) })
+
   async function save(): Promise<void> {
     if (!form) return
     const payload = $state.snapshot(form)
@@ -35,7 +40,7 @@
       defaultMinutes: Number(payload.toggl.defaultMinutes),
       projectByJiraKey: Object.fromEntries(tmap.filter((r) => r.key.trim() && r.projectId).map((r) => [r.key.trim().toUpperCase(), Number(r.projectId)]))
     }
-    payload.jiraViews = vf.map((v) => ({ id: v.id, name: v.name, mode: v.mode, statuses: [...v.statuses], projects: [...v.projects] }))
+    payload.jiraViews = vf.map((v) => ({ id: v.id, name: v.name, mode: v.mode, statuses: [...v.statuses], projects: [...v.projects], changedThisWeek: v.changedThisWeek }))
     const res = await window.api.saveSettings(payload)
     if (res.ok) { load(res.data); views.set(res.data); msg = 'Salvato' } else msg = res.error
   }
@@ -44,10 +49,21 @@
 <div class="wrap">
   <header>
     <h2>Impostazioni</h2>
-    <button onclick={onclose}>← Torna alla dashboard</button>
+    <div class="actions">
+      <span class="msg">{msg}</span>
+      <button class="primary" onclick={save}>Salva</button>
+      <button onclick={onclose}>← Torna alla dashboard</button>
+    </div>
   </header>
 
+  <div class="tabs" role="tablist">
+    {#each TABS as t (t.id)}
+      <button role="tab" aria-selected={tab === t.id} class:on={tab === t.id} onclick={() => (tab = t.id)}>{t.label}</button>
+    {/each}
+  </div>
+
   {#if form}
+    {#if tab === 'jira'}
     <section>
       <h3>Viste Jira (sidebar)</h3>
       <p class="hint">Ogni vista è un preset di filtri. Scegli se nascondere alcuni stati o mostrare solo alcuni stati; progetti vuoti = tutti. Gli stati proposti sono quelli presenti ora nelle tue issue, puoi aggiungerne altri scrivendoli.</p>
@@ -65,12 +81,14 @@
           <MultiPick options={knownStatuses} bind:selected={v.statuses} placeholder="Altro stato..." />
           <div class="vlabel">Progetti (nessuno = tutti)</div>
           <MultiPick options={knownProjects} bind:selected={v.projects} placeholder="Altro progetto..." />
+          <label class="chk"><input type="checkbox" bind:checked={v.changedThisWeek} /> Solo issue con un cambio di stato questa settimana (da lunedì)</label>
         </div>
       {/each}
-      <button onclick={() => vf.push({ id: 'vista-' + Date.now(), name: '', mode: 'exclude', statuses: [], projects: [] })}>+ Aggiungi vista</button>
+      <button onclick={() => vf.push({ id: 'vista-' + Date.now(), name: '', mode: 'exclude', statuses: [], projects: [], changedThisWeek: false })}>+ Aggiungi vista</button>
     </section>
 
-    <section style="margin-top:12px">
+    {:else if tab === 'toggl'}
+    <section>
       <h3>Toggl</h3>
       <p class="hint">Trascinando una storia Jira sulla barra Toggl si crea una entry "CHIAVE Titolo" in coda alle altre, col progetto associato al progetto Jira. La prima volta ti viene chiesto e viene salvato qui.</p>
       <label>Durata della entry creata (minuti, multipli di 5)
@@ -87,7 +105,8 @@
       <button onclick={() => tmap.push({ key: '', projectId: '' })}>+ Aggiungi associazione</button>
     </section>
 
-    <section style="margin-top:12px">
+    {:else}
+    <section>
       <h3>Apri in Claude</h3>
       <p class="hint">
         Il tasto sulle issue Jira apre una nuova conversazione in Claude Desktop con il prompt già scritto: l'invio lo premi tu.
@@ -120,6 +139,7 @@
       {/each}
       <button onclick={() => form!.claude.projects.push({ key: '', folder: '', prompt: '' })}>+ Aggiungi progetto</button>
     </section>
+    {/if}
 
     <footer>
       <button class="primary" onclick={save}>Salva</button>
@@ -132,6 +152,10 @@
   .wrap { padding: 14px; max-width: 980px; margin: 0 auto; }
   h3:first-child { margin-top: 0; }
   header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .actions { display: flex; gap: 10px; align-items: center; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px; color: var(--muted); cursor: pointer; font: inherit; }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
   h2 { margin: 0; font-size: 16px; }
   h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 6px; }
   section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
@@ -147,6 +171,8 @@
   .vhead { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   .vhead .vname { margin-top: 0; max-width: 220px; }
   .vhead select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font: inherit; }
+  .chk { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; color: var(--text); font-size: 13px; }
+  .chk input { width: auto; margin: 0; }
   .vlabel { font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
   .head { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
   footer { margin-top: 12px; display: flex; gap: 12px; align-items: center; }
