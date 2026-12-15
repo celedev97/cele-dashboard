@@ -15,7 +15,7 @@ async function get<T>(ctx: Ctx, path: string): Promise<T> {
 const search = (ctx: Ctx, flags: string): Promise<any[]> => get<any[]>(ctx, `/repos/issues/search?type=pulls&limit=50&${flags}`)
 
 /** Dettagli che la ricerca non da': branch, conflitti, CI, review. Errori parziali non bloccano la lista. */
-async function detail(ctx: Ctx, issue: any): Promise<PullRequest> {
+async function detail(ctx: Ctx, issue: any, account: string): Promise<PullRequest> {
   const repo: string = issue.repository.full_name
   const n: number = issue.number
   const pr = await get<any>(ctx, `/repos/${repo}/pulls/${n}`).catch(() => null)
@@ -35,6 +35,7 @@ async function detail(ctx: Ctx, issue: any): Promise<PullRequest> {
   const mergeable = pr?.mergeable === false ? 'CONFLICTING' : pr?.mergeable === true ? 'MERGEABLE' : 'UNKNOWN'
   const clean = !isDraft && mergeable === 'MERGEABLE' && (checks === 'SUCCESS' || checks === 'NONE') && reviewDecision !== 'CHANGES_REQUESTED'
   return {
+    account,
     number: n,
     title: issue.title,
     url: issue.html_url,
@@ -53,9 +54,9 @@ async function detail(ctx: Ctx, issue: any): Promise<PullRequest> {
   }
 }
 
-export async function fetchForgejoPrs(): Promise<PullRequests> {
-  const base = getCredential('forgejo', 'baseUrl').replace(/\/$/, '')
-  const ctx: Ctx = { base, headers: { Authorization: `token ${getCredential('forgejo', 'token')}`, Accept: 'application/json' } }
+export async function fetchForgejoPrs(account: string): Promise<PullRequests> {
+  const base = getCredential('forgejo', 'baseUrl', account).replace(/\/$/, '')
+  const ctx: Ctx = { base, headers: { Authorization: `token ${getCredential('forgejo', 'token', account)}`, Accept: 'application/json' } }
   const today = new Date().toISOString().slice(0, 10)
   const [mine, review, closed] = await Promise.all([
     search(ctx, 'state=open&created=true'),
@@ -65,7 +66,7 @@ export async function fetchForgejoPrs(): Promise<PullRequests> {
   const cache = new Map<string, Promise<PullRequest>>()
   const one = (i: any): Promise<PullRequest> => {
     const k = `${i.repository.full_name}#${i.number}`
-    if (!cache.has(k)) cache.set(k, detail(ctx, i))
+    if (!cache.has(k)) cache.set(k, detail(ctx, i, account))
     return cache.get(k)!
   }
   const [m, r] = await Promise.all([Promise.all(mine.map(one)), Promise.all(review.map(one))])

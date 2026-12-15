@@ -2,11 +2,15 @@
   import { cardType, type ConfigField } from '@shared/modules'
   import { layout } from '../lib/layout.svelte'
   import { views } from '../lib/views.svelte'
+  import { moduleOfCard } from '@shared/modules'
+  import { accounts } from '../lib/accounts.svelte'
   import Modal from './Modal.svelte'
   let { cardId, onclose }: { cardId: string; onclose: () => void } = $props()
 
   const type = $derived(layout.card(cardId)?.type ?? '')
-  const fields = $derived(cardType(type)?.configFields ?? [])
+  const moduleId = $derived(moduleOfCard(type)?.id ?? '')
+  // con un solo account il campo "Account" non serve
+  const fields = $derived((cardType(type)?.configFields ?? []).filter((f) => f.kind !== 'accounts' || accounts.list(moduleId).length > 1))
   // copia di lavoro: si applica solo con Salva
   const initial = (f: ConfigField): string | string[] => {
     const v = layout.config<unknown>(cardId, f.key)
@@ -50,6 +54,16 @@
         <select bind:value={draft[f.key] as string}>
           {#each f.options ?? [] as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
         </select>
+      {:else if f.kind === 'accounts' && f.single}
+        <select value={(draft[f.key] as string[])[0] ?? ''} onchange={(e) => (draft[f.key] = e.currentTarget.value ? [e.currentTarget.value] : [])}>
+          {#each accounts.list(moduleId) as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
+        </select>
+      {:else if f.kind === 'accounts'}
+        <div class="checks">
+          {#each accounts.list(moduleId) as a (a.id)}
+            <label class="chk"><input type="checkbox" checked={(draft[f.key] as string[]).includes(a.id)} onchange={() => toggleView(f.key, a.id)} /> {a.name}</label>
+          {/each}
+        </div>
       {:else if f.kind === 'list'}
         <textarea rows="4" bind:value={listText[f.key]} placeholder={f.placeholder ?? ''} spellcheck="false"></textarea>
       {:else}

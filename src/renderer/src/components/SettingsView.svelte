@@ -6,7 +6,8 @@
   import ProjectSelect from './ProjectSelect.svelte'
   import { views } from '../lib/views.svelte'
   import { update } from '../lib/update.svelte'
-  import { jira, prs, forgejoPrs, trello, toggl, togglMeta } from '../lib/store.svelte'
+  import { jira, togglMeta, refreshAll } from '../lib/store.svelte'
+  import { accounts } from '../lib/accounts.svelte'
   import { guard } from '../lib/guard.svelte'
   let { onclose }: { onclose: () => void } = $props()
 
@@ -18,7 +19,10 @@
   let msg = $state('')
   // credenziali per modulo (generate dai campi dichiarati in shared/modules.ts): i segreti non tornano mai dal main;
   // campo vuoto = invariato, "Rimuovi" (drop) = cancella
-  let cf = $state<Record<string, Record<string, string>>>({})
+  // modulo -> account (il primo e' `default`) con nome e valori dei campi; `isNew` = non ancora salvato
+  interface AccForm { id: string; name: string; isNew: boolean; fields: Record<string, string> }
+  let cf = $state<Record<string, AccForm[]>>({})
+  let removed = $state<Record<string, string[]>>({})
   let drop = $state<Record<string, boolean>>({})
   let credInfo = $state<CredentialsInfo | null>(null)
   const EMOJIS = ['📋', '✅', '🔥', '🚧', '👀', '🐛', '⭐', '📌', '🔎', '🗓', '⏳', '🚀', '💡', '🧪', '📦', '🎯', '🗂', '🏁', '🛠', '💬']
@@ -41,8 +45,18 @@
   }
   function loadCreds(c: CredentialsInfo): void {
     credInfo = c
-    cf = Object.fromEntries(MODULES.map((m) => [m.id, Object.fromEntries(m.fields.map((f) => [f.key, f.secret ? '' : (c.modules[m.id]?.values[f.key] ?? '')]))]))
+    cf = Object.fromEntries(MODULES.map((m) => [m.id, (c.modules[m.id] ?? []).map((a) => ({ id: a.id, name: a.name, isNew: false, fields: Object.fromEntries(m.fields.map((f) => [f.key, f.secret ? '' : (a.values[f.key] ?? '')])) }))]))
+    removed = {}
     drop = {}
+  }
+  function addAccount(moduleId: string): void {
+    const m = MODULES.find((x) => x.id === moduleId)!
+    cf[moduleId].push({ id: 'a' + Date.now().toString(36), name: '', isNew: true, fields: Object.fromEntries(m.fields.map((f) => [f.key, ''])) })
+  }
+  function removeAccount(moduleId: string, id: string): void {
+    const a = cf[moduleId].find((x) => x.id === id)
+    cf[moduleId] = cf[moduleId].filter((x) => x.id !== id)
+    if (a && !a.isNew) (removed[moduleId] ??= []).push(id)
   }
   $effect(() => { Promise.all([window.api.getSettings(), window.api.getCredentials()]).then(([s, c]) => { loadCreds(c); load(s) }) })
 
@@ -66,7 +80,8 @@
       views.set(s)
       loadCreds(c)
       load(s)
-      jira.refresh(); prs.refresh(); forgejoPrs.refresh(); trello.refresh(); toggl.refresh(); togglMeta.refresh()
+      await accounts.load()
+      void refreshAll()
       msg = 'Backup importato'
     } else msg = 'Backup salvato'
     backup = null
@@ -94,16 +109,22 @@
     payload.jiraViews = vf.map((v) => ({ id: v.id, name: v.name, mode: v.mode, statuses: [...v.statuses], projects: [...v.projects], changedThisWeek: v.changedThisWeek, icon: v.icon }))
     const input: CredentialsInput = {}
     for (const m of MODULES) {
-      input[m.id] = Object.fromEntries(m.fields.map((f) => [f.key, f.secret ? (drop[`${m.id}.${f.key}`] ? null : cf[m.id]?.[f.key]?.trim() || undefined) : (cf[m.id]?.[f.key] ?? '')]))
+      if (!m.fields.length) continue
+      input[m.id] = {}
+      for (const a of cf[m.id] ?? []) {
+        input[m.id][a.id] = { _name: a.name, ...Object.fromEntries(m.fields.map((f) => [f.key, f.secret ? (drop[`${m.id}.${a.id}.${f.key}`] ? null : a.fields[f.key]?.trim() || undefined) : (a.fields[f.key] ?? '')])) }
+      }
+      for (const id of removed[m.id] ?? []) input[m.id][id] = null
     }
     const cres = await window.api.saveCredentials(input)
     if (!cres.ok) { msg = cres.error; return false }
     const res = await window.api.saveSettings(payload)
     if (!res.ok) { msg = res.error; return false }
-    const credsChanged = JSON.stringify(credInfo) !== JSON.stringify(cres.data) || MODULES.some((m) => m.fields.some((f) => f.secret && cf[m.id]?.[f.key]))
+    const credsChanged = JSON.stringify(credInfo) !== JSON.stringify(cres.data) || MODULES.some((m) => (cf[m.id] ?? []).some((a) => m.fields.some((f) => f.secret && a.fields[f.key])))
     loadCreds(cres.data); load(res.data); views.set(res.data); msg = 'Salvato'
     // con credenziali nuove ricarico subito le sezioni (Toggl: meta compresa, e' un'azione esplicita)
-    if (credsChanged) { jira.refresh(); prs.refresh(); forgejoPrs.refresh(); trello.refresh(); toggl.refresh(); togglMeta.refresh() }
+    await accounts.load()
+    if (credsChanged) void refreshAll()
     return true
   }
 </script>
@@ -218,20 +239,36 @@
           <label class="on"><input type="checkbox" checked={form.modules[m.id] !== false} onchange={(e) => (form!.modules[m.id] = e.currentTarget.checked)} /> Attivo</label>
         </h3>
         <p class="hint">{m.description}</p>
-        {#each m.fields as f (f.key)}
-          {@const dk = `${m.id}.${f.key}`}
-          <label>{f.label}{f.optional ? ' (opzionale)' : ''}
-            {#if f.secret}
-              <div class="row">
-                <input type="password" bind:value={cf[m.id][f.key]} disabled={drop[dk]} autocomplete="new-password"
-                  placeholder={drop[dk] ? 'Verrà rimosso al salvataggio' : credInfo?.modules[m.id]?.secretSet[f.key] ? '•••••••• impostato (scrivi per sostituirlo)' : 'Incolla il token'} />
-                {#if credInfo?.modules[m.id]?.secretSet[f.key]}<button onclick={() => { drop[dk] = !drop[dk]; cf[m.id][f.key] = '' }}>{drop[dk] ? 'Annulla' : 'Rimuovi'}</button>{/if}
+        {#if m.id === 'github'}
+          <div class="accs">
+            {#each accounts.list('github') as a (a.id)}<span class="acct">{a.name}</span>{:else}<span class="hint">Nessun account trovato: esegui <code>gh auth login</code> (una volta per account).</span>{/each}
+          </div>
+          <p class="hint">Per aggiungere un altro account esegui <code>gh auth login</code> di nuovo; poi riapri questa pagina o premi aggiorna. Gli account si scelgono card per card (⚙).</p>
+        {:else}
+          {#each cf[m.id] ?? [] as a, ai (a.id)}
+            <div class="acc">
+              <div class="row acchead">
+                <input class="accname" bind:value={a.name} placeholder={ai === 0 ? 'Nome (es. Lavoro) — account principale' : 'Nome (es. Personale)'} autocomplete="off" />
+                {#if a.id !== 'default'}<button onclick={() => removeAccount(m.id, a.id)} title="Elimina questo account">Elimina</button>{/if}
               </div>
-            {:else}
-              <input bind:value={cf[m.id][f.key]} placeholder={f.placeholder ?? ''} autocomplete="off" spellcheck="false" />
-            {/if}
-          </label>
-        {/each}
+              {#each m.fields as f (f.key)}
+                {@const dk = `${m.id}.${a.id}.${f.key}`}
+                <label>{f.label}{f.optional ? ' (opzionale)' : ''}
+                  {#if f.secret}
+                    <div class="row">
+                      <input type="password" bind:value={a.fields[f.key]} disabled={drop[dk]} autocomplete="new-password"
+                        placeholder={drop[dk] ? 'Verrà rimosso al salvataggio' : credInfo?.modules[m.id]?.find((x) => x.id === a.id)?.secretSet[f.key] ? '•••••••• impostato (scrivi per sostituirlo)' : 'Incolla il token'} />
+                      {#if credInfo?.modules[m.id]?.find((x) => x.id === a.id)?.secretSet[f.key]}<button onclick={() => { drop[dk] = !drop[dk]; a.fields[f.key] = '' }}>{drop[dk] ? 'Annulla' : 'Rimuovi'}</button>{/if}
+                    </div>
+                  {:else}
+                    <input bind:value={a.fields[f.key]} placeholder={f.placeholder ?? ''} autocomplete="off" spellcheck="false" />
+                  {/if}
+                </label>
+              {/each}
+            </div>
+          {/each}
+          <button class="addacc" onclick={() => addAccount(m.id)}>+ Aggiungi un altro account {m.name}</button>
+        {/if}
       {/each}
     </section>
 
@@ -345,6 +382,12 @@
   label { display: block; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
   input { width: 100%; margin-top: 4px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font: inherit; }
   .row { display: flex; gap: 6px; align-items: center; }
+  .acc { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .acchead { margin-bottom: 8px; }
+  .accname { flex: 1; font-weight: 600; }
+  .accs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .acct { border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
+  .addacc { margin-bottom: 8px; }
   .row input { margin-top: 4px; }
   .grid { display: grid; grid-template-columns: 110px 1fr 1fr 1fr 32px; gap: 8px; margin-bottom: 8px; align-items: center; }
   .grid input { margin-top: 0; }

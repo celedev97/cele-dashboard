@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { TogglEntry, TogglUpdateInput } from '@shared/types'
-  import { toggl as s, togglMeta as meta, refreshTogglAll } from '../lib/store.svelte'
+  import { togglView, togglMetaView, togglAccount, refreshTogglAll } from '../lib/store.svelte'
   import { views } from '../lib/views.svelte'
   import { hms, entryLabel, readableOn, durShort } from '../lib/format'
   import { workdayStatus, coverage, blocks, gaps, layoutColumns, windowBounds, viewBounds, TARGET_SECONDS } from '../lib/workday'
@@ -8,6 +8,11 @@
   import TogglStats from './TogglStats.svelte'
 
   let { cardId = '' }: { cardId?: string } = $props()
+
+  // Toggl lavora su un solo account per card
+  const acc = $derived(togglAccount(cardId))
+  const s = $derived(togglView(acc))
+  const meta = $derived(togglMetaView(acc))
 
   const STEP_MS = 5 * 60_000
   const ZOOMS = [80, 110, 140, 180]
@@ -32,7 +37,7 @@
   let saving = $state<Record<number, boolean>>({})
 
   $effect(() => {
-    const refresh = setInterval(s.refresh, 60_000)
+    const refresh = setInterval(() => void s.refresh(), 60_000)
     const tick = setInterval(() => (now = new Date()), 15_000)
     return () => { clearInterval(refresh); clearInterval(tick) }
   })
@@ -76,7 +81,7 @@
   async function saveEntry(input: TogglUpdateInput): Promise<string | null> {
     let res
     try {
-      res = await window.api.togglUpdate($state.snapshot(input))
+      res = await window.api.togglUpdate(acc, $state.snapshot(input))
     } catch (e) {
       return e instanceof Error ? e.message : String(e)
     }
@@ -102,7 +107,7 @@
     if (editing && editing.id === 0) {
       let res
       try {
-        res = await window.api.togglCreate({ description: input.description, startMs: input.startMs, stopMs: input.stopMs as number, projectId: input.projectId, tagIds: [...input.tagIds] })
+        res = await window.api.togglCreate(acc, { description: input.description, startMs: input.startMs, stopMs: input.stopMs as number, projectId: input.projectId, tagIds: [...input.tagIds] })
       } catch (e) {
         return e instanceof Error ? e.message : String(e)
       }
@@ -242,7 +247,7 @@
     <div class="right">
       {#if running}<span class="run" title={entryLabel(running.description)}>▶ {entryLabel(running.description)}</span>{/if}
       {#if s.error}<span class="err" title={s.error}>errore Toggl</span>{/if}
-      <button class="icon" class:spin={s.loading} onclick={refreshTogglAll} disabled={s.loading} title="Aggiorna Toggl (anche progetti e tag)" aria-label="Aggiorna Toggl">↻</button>
+      <button class="icon" class:spin={s.loading} onclick={() => refreshTogglAll(acc)} disabled={s.loading} title="Aggiorna Toggl (anche progetti e tag)" aria-label="Aggiorna Toggl">↻</button>
       {#if expanded}
         <button class="icon" onclick={() => zoom(-1)} disabled={zoomIdx === 0} title="Zoom indietro" aria-label="Zoom indietro">-</button>
         <button class="icon" onclick={() => zoom(1)} disabled={zoomIdx === ZOOMS.length - 1} title="Zoom avanti" aria-label="Zoom avanti">+</button>

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { PullRequest, PullRequests } from '../../shared/types'
+import type { Account, PullRequest, PullRequests } from '../../shared/types'
 
 const run = promisify(execFile)
 
@@ -21,9 +21,10 @@ const query = (): string => `query {
   review: search(query: "is:pr is:open review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 50) { nodes { ${FRAGMENT} } }
 }`
 
-function map(n: any): PullRequest {
+function map(n: any, account: string): PullRequest {
   const state = n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state
   return {
+    account,
     number: n.number,
     title: n.title,
     url: n.url,
@@ -42,18 +43,41 @@ function map(n: any): PullRequest {
   }
 }
 
-export async function fetchPullRequests(): Promise<PullRequests> {
+/** Account GitHub noti alla CLI gh (gh auth login, uno per account); l'id e' il login. */
+export async function ghAccounts(): Promise<Account[]> {
+  let out = ''
+  try {
+    // gh recenti sanno rispondere in JSON; le vecchie versioni ripiegano sul testo
+    out = (await run('gh', ['auth', 'status', '--json', 'hosts'])).stdout
+    const hosts = JSON.parse(out).hosts as Record<string, Array<{ login: string }>>
+    return (hosts['github.com'] ?? []).map((a) => ({ id: a.login, name: a.login }))
+  } catch {
+    try {
+      const r: any = await run('gh', ['auth', 'status', '--hostname', 'github.com']).catch((e) => e)
+      const text = `${r.stdout ?? ''}\n${r.stderr ?? ''}`
+      const logins = [...text.matchAll(/Logged in to github\.com (?:account (\S+)|as (\S+))/g)].map((m) => m[1] ?? m[2])
+      return [...new Set(logins)].map((id) => ({ id, name: id }))
+    } catch {
+      return []
+    }
+  }
+}
+
+export async function fetchPullRequests(account: string): Promise<PullRequests> {
+  if (!/^[A-Za-z0-9-]{1,39}$/.test(account)) throw new Error(`Account GitHub non valido: ${account}`)
   let stdout: string
   try {
-    ;({ stdout } = await run('gh', ['api', 'graphql', '-f', `query=${query()}`], { maxBuffer: 10 * 1024 * 1024 }))
+    // il token dell'account viene dal portachiavi di gh: nessun cambio dell'account attivo
+    const token = (await run('gh', ['auth', 'token', '--hostname', 'github.com', '--user', account])).stdout.trim()
+    ;({ stdout } = await run('gh', ['api', 'graphql', '-f', `query=${query()}`], { maxBuffer: 10 * 1024 * 1024, env: { ...process.env, GH_TOKEN: token } }))
   } catch (e: any) {
-    throw new Error(`gh fallito: ${(e.stderr || e.message || '').toString().slice(0, 200)}`)
+    throw new Error(`gh fallito (${account}): ${(e.stderr || e.message || '').toString().slice(0, 200)}`)
   }
   const data = JSON.parse(stdout).data
   return {
     mergedToday: Number(data.merged?.issueCount) || 0,
-    mine: data.mine.nodes.filter(Boolean).map(map),
+    mine: data.mine.nodes.filter(Boolean).map((n: any) => map(n, account)),
     // unsubscribe/ignore da GitHub = "non mi interessa piu'": la PR esce dalla lista review anche se la richiesta resta
-    reviewRequested: data.review.nodes.filter((n: any) => n && n.viewerSubscription !== 'UNSUBSCRIBED' && n.viewerSubscription !== 'IGNORED').map(map)
+    reviewRequested: data.review.nodes.filter((n: any) => n && n.viewerSubscription !== 'UNSUBSCRIBED' && n.viewerSubscription !== 'IGNORED').map((n: any) => map(n, account))
   }
 }

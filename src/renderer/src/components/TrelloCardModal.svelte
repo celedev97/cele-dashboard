@@ -8,9 +8,11 @@
 
   const card = $derived(s.data?.cards.find((c) => c.id === id) ?? null)
   const board = $derived(s.data?.boards.find((b) => b.id === card?.boardId) ?? null)
+  // le scritture vanno all'account da cui arriva la card
+  const acc = $derived(card?.account ?? 'default')
   let error = $state<string | null>(null)
   async function openClaude(c: TrelloCard, template?: string, folder?: string): Promise<void> {
-    const res = await window.api.openTrelloInClaude({ id: c.id, title: c.name, url: c.url, desc: c.desc, board: c.board, list: c.list, labels: c.labels.map((l) => l.name || l.color), due: c.due, template, folder })
+    const res = await window.api.openTrelloInClaude({ account: c.account, id: c.id, title: c.name, url: c.url, desc: c.desc, board: c.board, list: c.list, labels: c.labels.map((l) => l.name || l.color), due: c.due, template, folder })
     error = res.ok ? null : res.error
   }
 
@@ -24,9 +26,9 @@
   const COLORS: Record<string, string> = { green: '#3fb950', yellow: '#d29922', orange: '#e0813a', red: '#f85149', purple: '#a371f7', blue: '#4c8dff', sky: '#38b6e0', lime: '#8bc34a', pink: '#e86fb0', black: '#6b7280' }
 
   /** applica subito in locale e manda a Trello; se fallisce ricarica lo stato vero */
-  async function patch(local: Partial<TrelloCard>, remote: Parameters<typeof window.api.trelloUpdateCard>[0]): Promise<void> {
+  async function patch(local: Partial<TrelloCard>, remote: Parameters<typeof window.api.trelloUpdateCard>[1]): Promise<void> {
     s.update((d) => ({ ...d, cards: d.cards.map((c) => (c.id === id ? { ...c, ...local } : c)) }))
-    const res = await window.api.trelloUpdateCard(remote)
+    const res = await window.api.trelloUpdateCard(acc, remote)
     error = res.ok ? null : res.error
     if (!res.ok) await s.refresh()
   }
@@ -69,13 +71,13 @@
   let lists = $state<TrelloChecklist[] | null>(null)
   let clError = $state<string | null>(null)
   $effect(() => {
-    void window.api.trelloChecklists(id).then((r) => {
+    void window.api.trelloChecklists(acc, id).then((r) => {
       if (r.ok) lists = r.data
       else clError = r.error
     })
   })
   async function op(o: TrelloChecklistOp): Promise<void> {
-    const res = await window.api.trelloChecklistOp(o)
+    const res = await window.api.trelloChecklistOp(acc, o)
     if (!res.ok) { clError = res.error; return }
     clError = null
     lists = res.data

@@ -1,4 +1,14 @@
+/** Account di un modulo (es. un login GitHub, un'istanza Jira). `default` = quello delle vecchie versioni. */
+export interface Account {
+  id: string
+  name: string
+}
+/** Account noti per modulo: GitHub dalla CLI gh, gli altri dalle credenziali salvate. */
+export type AccountsInfo = Record<string, Account[]>
+
 export interface JiraIssue {
+  /** account da cui arriva (serve a distinguere quando una card ne mostra piu' di uno) */
+  account?: string
   key: string
   summary: string
   status: string
@@ -77,6 +87,7 @@ export interface TogglToday {
 }
 
 export interface PullRequest {
+  account?: string
   number: number
   title: string
   url: string
@@ -124,6 +135,7 @@ export interface TrelloList {
 }
 
 export interface TrelloBoard {
+  account?: string
   id: string
   name: string
   url: string
@@ -133,6 +145,7 @@ export interface TrelloBoard {
 }
 
 export interface TrelloCard {
+  account?: string
   id: string
   name: string
   desc: string
@@ -158,7 +171,10 @@ export interface TrelloCard {
 }
 
 export interface TrelloData {
+  account?: string
   me: { username: string; fullName: string }
+  /** l'utente di ogni account (con piu' account "me" dipende dalla card) */
+  mes?: Record<string, { username: string; fullName: string }>
   boards: TrelloBoard[]
   cards: TrelloCard[]
 }
@@ -213,19 +229,21 @@ export interface UpdateInfo {
 export type Section<T> = { ok: true; data: T } | { ok: false; error: string }
 
 export interface DashboardApi {
-  jira: () => Promise<Section<JiraIssue[]>>
-  toggl: () => Promise<Section<TogglToday>>
-  prs: () => Promise<Section<PullRequests>>
-  forgejoPrs: () => Promise<Section<PullRequests>>
-  trello: () => Promise<Section<TrelloData>>
-  trelloChecklists: (cardId: string) => Promise<Section<TrelloChecklist[]>>
-  trelloUpdateCard: (input: TrelloCardUpdate) => Promise<Section<null>>
-  trelloCreateCard: (listId: string, name: string, memberId?: string) => Promise<Section<null>>
-  trelloChecklistOp: (op: TrelloChecklistOp) => Promise<Section<TrelloChecklist[]>>
+  /** account per modulo (quelli di GitHub dalla CLI gh) */
+  accounts: () => Promise<AccountsInfo>
+  jira: (account: string) => Promise<Section<JiraIssue[]>>
+  toggl: (account: string) => Promise<Section<TogglToday>>
+  prs: (account: string) => Promise<Section<PullRequests>>
+  forgejoPrs: (account: string) => Promise<Section<PullRequests>>
+  trello: (account: string) => Promise<Section<TrelloData>>
+  trelloChecklists: (account: string, cardId: string) => Promise<Section<TrelloChecklist[]>>
+  trelloUpdateCard: (account: string, input: TrelloCardUpdate) => Promise<Section<null>>
+  trelloCreateCard: (account: string, listId: string, name: string, memberId?: string) => Promise<Section<null>>
+  trelloChecklistOp: (account: string, op: TrelloChecklistOp) => Promise<Section<TrelloChecklist[]>>
   openExternal: (url: string) => Promise<void>
-  togglMeta: (force: boolean) => Promise<Section<TogglMeta>>
-  togglCreate: (input: TogglCreateInput) => Promise<Section<TogglEntry>>
-  togglUpdate: (input: TogglUpdateInput) => Promise<Section<TogglEntry>>
+  togglMeta: (account: string, force: boolean) => Promise<Section<TogglMeta>>
+  togglCreate: (account: string, input: TogglCreateInput) => Promise<Section<TogglEntry>>
+  togglUpdate: (account: string, input: TogglUpdateInput) => Promise<Section<TogglEntry>>
   getSettings: () => Promise<Settings>
   saveSettings: (settings: Settings) => Promise<Section<Settings>>
   getCredentials: () => Promise<CredentialsInfo>
@@ -243,8 +261,11 @@ export interface DashboardApi {
   openTrelloInClaude: (card: ClaudeTrelloRef) => Promise<Section<null>>
 }
 
-/** Credenziali di un modulo come le vede il renderer: i token non escono mai dal main, solo se sono impostati. */
+/** Credenziali di un account come le vede il renderer: i token non escono mai dal main, solo se sono impostati. */
 export interface ModuleCredentials {
+  id: string
+  /** nome scelto dall'utente per distinguere gli account */
+  name: string
   /** valori dei campi non segreti */
   values: Record<string, string>
   /** per i campi segreti: impostato si/no */
@@ -252,13 +273,17 @@ export interface ModuleCredentials {
 }
 
 export interface CredentialsInfo {
-  modules: Record<string, ModuleCredentials>
+  /** modulo -> i suoi account (il primo e' sempre `default`); GitHub non ha credenziali: i suoi account sono quelli della CLI gh */
+  modules: Record<string, ModuleCredentials[]>
   /** true = token cifrati con DPAPI, false = salvati in chiaro */
   encrypted: boolean
 }
 
-/** modulo -> campo -> valore. Per i campi segreti: undefined = invariato, null = rimuovi, stringa = nuovo valore. */
-export type CredentialsInput = Record<string, Record<string, string | null | undefined>>
+/**
+ * modulo -> account -> campo -> valore (`_name` = nome dell'account). Per i campi segreti: undefined = invariato, null = rimuovi,
+ * stringa = nuovo valore. Un account a `null` viene eliminato; un id nuovo crea l'account.
+ */
+export type CredentialsInput = Record<string, Record<string, Record<string, string | null | undefined> | null>>
 
 /** Regola per progetto Jira (prefisso della chiave, es. MGWD). Campo vuoto = usa il default. */
 export interface ProjectRule {
@@ -359,6 +384,8 @@ export interface ClaudePrRef {
 }
 
 export interface ClaudeTrelloRef {
+  /** account Trello della card (assente = principale) */
+  account?: string
   /** id della card: serve a leggere le checklist per il placeholder {checklist} */
   id: string
   /** se presenti sostituiscono template e cartella configurati (uso singolo) */

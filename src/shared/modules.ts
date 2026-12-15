@@ -28,7 +28,9 @@ export interface ConfigField {
   key: string
   label: string
   /** text: stringa; list: una voce per riga (string[]); jiraViews: scelta tra le viste Jira (string[] di id); select: una opzione */
-  kind: 'text' | 'list' | 'jiraViews' | 'select'
+  kind: 'text' | 'list' | 'jiraViews' | 'select' | 'accounts'
+  /** accounts: una sola scelta invece di piu' spunte */
+  single?: boolean
   /** solo per select: la prima opzione e' il default */
   options?: Array<{ value: string; label: string }>
   hint?: string
@@ -55,10 +57,13 @@ export interface ModuleManifest {
 }
 
 const TITLE: ConfigField = { key: 'title', label: 'Titolo', kind: 'text', hint: 'Vuoto = titolo standard.' }
+/** Account del modulo mostrati da questa card (nessuno = tutti; se un solo account esiste il campo non compare). */
+const ACCOUNTS: ConfigField = { key: 'accounts', label: 'Account', kind: 'accounts', hint: 'Nessuno spuntato = tutti.' }
 const REPOS: ConfigField = { key: 'repos', label: 'Solo questi repository', kind: 'list', placeholder: 'zupit-it/waterjade-forge', hint: 'Uno per riga (owner/repo, o solo il nome). Vuoto = tutti.' }
 
 const TRELLO_FIELDS: ConfigField[] = [
   TITLE,
+  ACCOUNTS,
   { key: 'who', label: 'Assegnate a', kind: 'select', options: [{ value: 'me', label: 'Me' }, { value: 'all', label: 'Chiunque' }, { value: 'unassigned', label: 'Nessuno (non assegnate)' }, { value: 'people', label: 'Queste persone' }] },
   { key: 'people', label: 'Persone', kind: 'list', placeholder: 'username o nome', hint: 'Solo con "Queste persone". Uno per riga; "me" = tu.' },
   { key: 'boards', label: 'Solo queste board', kind: 'list', placeholder: 'nome della board', hint: 'Uno per riga. Vuoto = tutte.' },
@@ -74,8 +79,8 @@ const PR_DRAFT: ConfigField = { key: 'draft', label: 'Draft', kind: 'select', op
 const PR_CHECKS: ConfigField = { key: 'checks', label: 'CI', kind: 'select', options: [{ value: 'any', label: 'Qualsiasi' }, { value: 'failing', label: 'Solo rosse o con conflitti' }, { value: 'running', label: 'Solo in corso' }, { value: 'passing', label: 'Solo verdi' }, { value: 'ready', label: 'Solo pronte al merge' }] }
 const PR_SEARCH: ConfigField = { key: 'search', label: 'Il titolo contiene', kind: 'text', placeholder: 'MGWD-', hint: 'Senza distinzione di maiuscole.' }
 const PR_AUTHORS: ConfigField = { key: 'authors', label: 'Solo questi autori', kind: 'list', placeholder: 'login', hint: 'Uno per riga. Vuoto = tutti.' }
-const PR_MINE = [TITLE, REPOS, PR_DRAFT, PR_CHECKS, PR_SEARCH]
-const PR_REVIEW = [TITLE, REPOS, PR_AUTHORS, PR_DRAFT, PR_CHECKS, PR_SEARCH]
+const PR_MINE = [TITLE, ACCOUNTS, REPOS, PR_DRAFT, PR_CHECKS, PR_SEARCH]
+const PR_REVIEW = [TITLE, ACCOUNTS, REPOS, PR_AUTHORS, PR_DRAFT, PR_CHECKS, PR_SEARCH]
 
 export const MODULES: ModuleManifest[] = [
   {
@@ -89,7 +94,7 @@ export const MODULES: ModuleManifest[] = [
       { key: 'token', label: 'Token API', secret: true, env: 'JIRA_API_TOKEN' },
       { key: 'jql', label: 'JQL personalizzata', optional: true, placeholder: 'vuota = tue issue aperte + con cambio di stato questa settimana', env: 'JIRA_JQL' }
     ],
-    cards: [{ type: 'jira.issues', name: 'Issue Jira', description: 'Le tue issue con le viste (preset di filtri) scelte in testa alla card.', configFields: [TITLE, { key: 'viewIds', label: 'Viste mostrate', kind: 'jiraViews', hint: 'Nessuna spuntata = tutte. Le viste si creano in Impostazioni > Viste Jira.' },
+    cards: [{ type: 'jira.issues', name: 'Issue Jira', description: 'Le tue issue con le viste (preset di filtri) scelte in testa alla card.', configFields: [TITLE, ACCOUNTS, { key: 'viewIds', label: 'Viste mostrate', kind: 'jiraViews', hint: 'Nessuna spuntata = tutte. Le viste si creano in Impostazioni > Viste Jira.' },
       { key: 'showEpic', label: 'Epica', kind: 'select', options: [{ value: 'no', label: 'Non mostrare' }, { value: 'yes', label: 'Mostra il nome dell\'epica' }] },
       { key: 'groupEpic', label: 'Raggruppa per epica', kind: 'select', hint: 'Solo con l\'epica mostrata.', options: [{ value: 'no', label: 'No' }, { value: 'yes', label: 'Si' }] }] }]
   },
@@ -97,7 +102,7 @@ export const MODULES: ModuleManifest[] = [
     id: 'github',
     name: 'GitHub',
     icon: '🐙',
-    description: 'Usa la CLI `gh` gia\' autenticata sul computer (gh auth login): nessuna credenziale da inserire qui.',
+    description: 'Usa gli account della CLI `gh` gia\' autenticati sul computer (gh auth login, uno per account): nessuna credenziale da inserire qui. Quali account mostrare lo scegli in ogni card.',
     fields: [],
     cards: [
       { type: 'github.prMine', name: 'Mie PR', description: 'Le tue PR aperte: stack, CI, automerge, pronte al merge.', configFields: PR_MINE },
@@ -135,7 +140,7 @@ export const MODULES: ModuleManifest[] = [
     icon: '⏱',
     description: 'Il token e\' in Toggl Track > Profile settings > API Token.',
     fields: [{ key: 'token', label: 'Token API', secret: true, env: 'TOGGL_API_TOKEN' }],
-    cards: [{ type: 'toggl.timeline', name: 'Timeline Toggl', description: 'La giornata: entry, buchi, 6 ore tra le 8 e le 14. Ci trascini le storie Jira.', wide: true }]
+    cards: [{ type: 'toggl.timeline', name: 'Timeline Toggl', description: 'La giornata: entry, buchi, 6 ore tra le 8 e le 14. Ci trascini le storie Jira.', wide: true, configFields: [TITLE, { ...ACCOUNTS, single: true, hint: 'Toggl usa un solo account per card.' }] }]
   }
 ]
 

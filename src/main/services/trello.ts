@@ -9,8 +9,8 @@ const id = (v: unknown, what: string): string => {
   return v
 }
 
-async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, params: Record<string, string> = {}, body?: unknown): Promise<T> {
-  const q = new URLSearchParams({ ...params, key: getCredential('trello', 'apiKey'), token: getCredential('trello', 'token') })
+async function call<T>(account: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, params: Record<string, string> = {}, body?: unknown): Promise<T> {
+  const q = new URLSearchParams({ ...params, key: getCredential('trello', 'apiKey', account), token: getCredential('trello', 'token', account) })
   const res = await fetch(`${BASE}${path}?${q}`, {
     method,
     headers: { Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
@@ -19,15 +19,15 @@ async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, 
   if (!res.ok) throw new Error(`Trello ${res.status}: ${(await res.text()).slice(0, 200)}`)
   return (await res.json().catch(() => null)) as T
 }
-const get = <T>(path: string, params: Record<string, string>): Promise<T> => call<T>('GET', path, params)
+const get = <T>(account: string, path: string, params: Record<string, string>): Promise<T> => call<T>(account, 'GET', path, params)
 
 /** Tutte le card aperte delle board aperte dell'utente (una richiesta per board); i filtri sono applicati nel renderer. */
-export async function fetchTrello(): Promise<TrelloData> {
-  const me = await get<{ username: string; fullName: string }>('/members/me', { fields: 'username,fullName' })
-  const boards = await get<Array<{ id: string }>>('/members/me/boards', { filter: 'open', fields: 'name' })
+export async function fetchTrello(account: string): Promise<TrelloData> {
+  const me = await get<{ username: string; fullName: string }>(account, '/members/me', { fields: 'username,fullName' })
+  const boards = await get<Array<{ id: string }>>(account, '/members/me/boards', { filter: 'open', fields: 'name' })
   const full = await Promise.all(
     boards.map((b) =>
-      get<any>(`/boards/${b.id}`, {
+      get<any>(account, `/boards/${b.id}`, {
         fields: 'name,url',
         lists: 'open',
         list_fields: 'name,pos',
@@ -46,6 +46,7 @@ export async function fetchTrello(): Promise<TrelloData> {
     const lists = new Map<string, { name: string; pos: number }>((b.lists ?? []).map((l: any) => [l.id, { name: l.name, pos: Number(l.pos) || 0 }]))
     const members = new Map<string, { id: string; username: string; fullName: string }>((b.members ?? []).map((m: any) => [m.id, m]))
     outBoards.push({
+      account,
       id: b.id,
       name: b.name,
       url: b.url,
@@ -58,6 +59,7 @@ export async function fetchTrello(): Promise<TrelloData> {
       if (!list) continue // lista archiviata
       const ms = (c.idMembers ?? []).map((i: string) => members.get(i)).filter(Boolean) as Array<{ id: string; username: string; fullName: string }>
       cards.push({
+        account,
         id: c.id,
         name: c.name,
         desc: c.desc ?? '',
@@ -79,11 +81,11 @@ export async function fetchTrello(): Promise<TrelloData> {
       })
     }
   }
-  return { me, boards: outBoards, cards }
+  return { account, me, mes: { [account]: me }, boards: outBoards, cards }
 }
 
-export async function trelloChecklists(cardId: string): Promise<TrelloChecklist[]> {
-  const raw = await get<any[]>(`/cards/${id(cardId, 'card')}/checklists`, { fields: 'name,pos', checkItem_fields: 'name,state,pos' })
+export async function trelloChecklists(account: string, cardId: string): Promise<TrelloChecklist[]> {
+  const raw = await get<any[]>(account, `/cards/${id(cardId, 'card')}/checklists`, { fields: 'name,pos', checkItem_fields: 'name,state,pos' })
   return raw
     .sort((a, b) => a.pos - b.pos)
     .map((c) => ({
@@ -93,7 +95,7 @@ export async function trelloChecklists(cardId: string): Promise<TrelloChecklist[
     }))
 }
 
-export async function updateTrelloCard(u: TrelloCardUpdate): Promise<void> {
+export async function updateTrelloCard(account: string, u: TrelloCardUpdate): Promise<void> {
   const body: Record<string, unknown> = {}
   if (typeof u.name === 'string') {
     if (!u.name.trim()) throw new Error('Il titolo non puo\' essere vuoto')
@@ -109,33 +111,33 @@ export async function updateTrelloCard(u: TrelloCardUpdate): Promise<void> {
   if (typeof u.dueComplete === 'boolean') body.dueComplete = u.dueComplete
   if (u.idLabels) body.idLabels = u.idLabels.map((x) => id(x, 'etichetta')).join(',')
   if (u.idMembers) body.idMembers = u.idMembers.map((x) => id(x, 'membro')).join(',')
-  await call('PUT', `/cards/${id(u.id, 'card')}`, {}, body)
+  await call(account, 'PUT', `/cards/${id(u.id, 'card')}`, {}, body)
 }
 
-export async function createTrelloCard(listId: string, name: string, memberId?: string): Promise<void> {
+export async function createTrelloCard(account: string, listId: string, name: string, memberId?: string): Promise<void> {
   if (!name.trim()) throw new Error('Il titolo non puo\' essere vuoto')
-  await call('POST', '/cards', {}, { idList: id(listId, 'lista'), name: name.trim(), ...(memberId ? { idMembers: id(memberId, 'membro') } : {}) })
+  await call(account, 'POST', '/cards', {}, { idList: id(listId, 'lista'), name: name.trim(), ...(memberId ? { idMembers: id(memberId, 'membro') } : {}) })
 }
 
-export async function trelloChecklistOp(op: TrelloChecklistOp): Promise<TrelloChecklist[]> {
+export async function trelloChecklistOp(account: string, op: TrelloChecklistOp): Promise<TrelloChecklist[]> {
   const card = id(op.cardId, 'card')
   switch (op.kind) {
     case 'toggleItem':
-      await call('PUT', `/cards/${card}/checkItem/${id(op.itemId, 'voce')}`, {}, { state: op.done ? 'complete' : 'incomplete' })
+      await call(account, 'PUT', `/cards/${card}/checkItem/${id(op.itemId, 'voce')}`, {}, { state: op.done ? 'complete' : 'incomplete' })
       break
     case 'addItem':
       if (!op.name.trim()) throw new Error('Il testo non puo\' essere vuoto')
-      await call('POST', `/checklists/${id(op.checklistId, 'checklist')}/checkItems`, {}, { name: op.name.trim() })
+      await call(account, 'POST', `/checklists/${id(op.checklistId, 'checklist')}/checkItems`, {}, { name: op.name.trim() })
       break
     case 'deleteItem':
-      await call('DELETE', `/checklists/${id(op.checklistId, 'checklist')}/checkItems/${id(op.itemId, 'voce')}`)
+      await call(account, 'DELETE', `/checklists/${id(op.checklistId, 'checklist')}/checkItems/${id(op.itemId, 'voce')}`)
       break
     case 'addList':
-      await call('POST', '/checklists', {}, { idCard: card, name: op.name.trim() || 'Checklist' })
+      await call(account, 'POST', '/checklists', {}, { idCard: card, name: op.name.trim() || 'Checklist' })
       break
     case 'deleteList':
-      await call('DELETE', `/checklists/${id(op.checklistId, 'checklist')}`)
+      await call(account, 'DELETE', `/checklists/${id(op.checklistId, 'checklist')}`)
       break
   }
-  return trelloChecklists(card)
+  return trelloChecklists(account, card)
 }

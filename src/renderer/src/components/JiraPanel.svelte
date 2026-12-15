@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { jira as s } from '../lib/store.svelte'
+  import { jiraView } from '../lib/store.svelte'
+  import { accounts, cardAccounts } from '../lib/accounts.svelte'
   import { views, filterByView, baseIssues, hiddenFor } from '../lib/views.svelte'
   import { layout } from '../lib/layout.svelte'
   import { statusColors } from '../lib/badge'
@@ -7,6 +8,11 @@
   import ClaudeButton from './ClaudeButton.svelte'
 
   let { cardId = '' }: { cardId?: string } = $props()
+
+  const ids = $derived(cardAccounts(cardId, 'jira'))
+  const s = $derived(jiraView(ids))
+  // con piu' account nella card ogni riga dice da quale arriva
+  const multi = $derived(ids.length > 1)
 
   // la vista e' una scelta di questa card (salvata nella sua config); i chip di stato sono solo temporanei
   // viste mostrate in questa card: quelle spuntate nelle sue opzioni (nessuna = tutte)
@@ -72,6 +78,7 @@
   <button class="link key" onclick={() => window.api.openExternal(i.url)}>{i.key}</button>
   <span class="sum">{i.summary}{#if showEpic && !groupEpic && i.epicName}<span class="epic" title="Epica {i.epicKey}">{i.epicName}</span>{/if}</span>
   <span class="badge" style="background:{col.bg};color:{col.fg}">{i.status}</span>
+  {#if multi && i.account}<span class="acc" title="Account Jira">{accounts.name('jira', i.account)}</span>{/if}
 {/snippet}
 
 <Panel title="{layout.heading(cardId, 'Jira')}{s.data ? ` (${visible.length}/${s.data.length})` : ''}" loading={s.loading} error={s.error} onrefresh={s.refresh}>
@@ -140,6 +147,7 @@
   .ehead { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #b9a2ff; margin-bottom: 2px; }
   .ehead b { font-weight: 500; opacity: .65; }
   .erow { cursor: grab; display: flex; gap: 8px; align-items: center; padding: 6px 0 6px 10px; margin-left: 6px; border-left: 2px solid #4a3a85; }
+  .acc { font-size: 11px; border-radius: 6px; padding: 1px 6px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
   .epic { margin-left: 8px; font-size: 11px; border-radius: 6px; padding: 1px 6px; background: #2a2147; color: #b9a2ff; white-space: nowrap; }
   .empty { color: var(--muted); }
   .key { width: 76px; color: var(--muted); font-size: 12px; flex: none; }

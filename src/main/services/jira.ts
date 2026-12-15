@@ -32,14 +32,14 @@ async function search(ctx: Ctx, jql: string, fields: string[]): Promise<any[]> {
   return out
 }
 
-export async function fetchJiraIssues(): Promise<JiraIssue[]> {
-  const base = getCredential('jira', 'baseUrl').replace(/\/$/, '')
-  const auth = Buffer.from(`${getCredential('jira', 'email')}:${getCredential('jira', 'token')}`).toString('base64')
+export async function fetchJiraIssues(account: string): Promise<JiraIssue[]> {
+  const base = getCredential('jira', 'baseUrl', account).replace(/\/$/, '')
+  const auth = Buffer.from(`${getCredential('jira', 'email', account)}:${getCredential('jira', 'token', account)}`).toString('base64')
   const ctx: Ctx = { base, headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json', Accept: 'application/json' } }
   const monday = mondayIso()
 
   // Oltre alle issue aperte servono quelle con un cambio di stato questa settimana (anche chiuse), per le viste "fatto".
-  const jql = optionalCredential('jira', 'jql') || `assignee = currentUser() AND (statusCategory != Done OR status CHANGED AFTER "${monday}") ORDER BY updated DESC`
+  const jql = optionalCredential('jira', 'jql', account) || `assignee = currentUser() AND (statusCategory != Done OR status CHANGED AFTER "${monday}") ORDER BY updated DESC`
   const [issues, changed] = await Promise.all([
     search(ctx, jql, ['summary', 'status', 'priority', 'issuetype', 'project', 'parent']),
     search(ctx, `assignee = currentUser() AND status CHANGED AFTER "${monday}"`, ['summary'])
@@ -55,6 +55,7 @@ export async function fetchJiraIssues(): Promise<JiraIssue[]> {
 
   return issues.map((i) => ({
     ...epicOf(i),
+    account,
     key: i.key,
     summary: i.fields.summary,
     status: i.fields.status?.name ?? '',

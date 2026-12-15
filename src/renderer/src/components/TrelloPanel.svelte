@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { trello as s } from '../lib/store.svelte'
+  import { trelloView } from '../lib/store.svelte'
+  import { accounts, cardAccounts } from '../lib/accounts.svelte'
   import { layout } from '../lib/layout.svelte'
   import { trelloFilter, trelloGroups, type TrelloGroup } from '../lib/trello'
   import type { TrelloCard } from '@shared/types'
@@ -8,6 +9,10 @@
   import TrelloCardModal from './TrelloCardModal.svelte'
 
   let { cardId = '' }: { cardId?: string } = $props()
+
+  const ids = $derived(cardAccounts(cardId, 'trello'))
+  const s = $derived(trelloView(ids))
+  const multi = $derived(ids.length > 1)
 
   const str = (k: string, d: string): string => layout.config<string>(cardId, k) || d
   const filters = $derived({
@@ -20,10 +25,12 @@
     due: str('due', 'any'),
     search: str('search', '')
   })
-  const me = $derived(s.data?.me.username ?? '')
+  // "me": l'utente Trello dell'account di ogni card
+  const meIn = (account?: string): string => s.data?.mes?.[account ?? ''] ?.username ?? s.data?.me.username ?? ''
+  const meOf = (c: TrelloCard): string => meIn(c.account)
   // chip delle liste: esclusioni temporanee (non salvate), come gli stati nella card Jira
   let hidden = $state<Set<string>>(new Set())
-  const base = $derived(trelloFilter(s.data?.cards ?? [], filters, me, new Set()))
+  const base = $derived(trelloFilter(s.data?.cards ?? [], filters, meOf, new Set()))
   const chips = $derived.by(() => {
     const m = new Map<string, { key: string; name: string; n: number }>()
     for (const c of base) {
@@ -34,7 +41,7 @@
     }
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name))
   })
-  const visible = $derived(trelloFilter(s.data?.cards ?? [], filters, me, hidden))
+  const visible = $derived(trelloFilter(s.data?.cards ?? [], filters, meOf, hidden))
   const kanban = $derived(str('view', 'kanban') === 'kanban')
   const by = $derived(str('groupBy', 'list'))
   // con una sola board in vista si mostrano anche le liste vuote (per rilasciarci le card)
@@ -75,7 +82,7 @@
   const initials = (n: string): string => n.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()
 
   async function openClaude(c: TrelloCard, template?: string, folder?: string): Promise<void> {
-    const res = await window.api.openTrelloInClaude({ id: c.id, title: c.name, url: c.url, desc: c.desc, board: c.board, list: c.list, labels: c.labels.map((l) => l.name || l.color), due: c.due, template, folder })
+    const res = await window.api.openTrelloInClaude({ account: c.account, id: c.id, title: c.name, url: c.url, desc: c.desc, board: c.board, list: c.list, labels: c.labels.map((l) => l.name || l.color), due: c.due, template, folder })
     error = res.ok ? null : res.error
   }
   let openId = $state<string | null>(null)
@@ -96,7 +103,7 @@
     if (!board || !list) return
     const crossBoard = board.id !== card.boardId
     s.update((d) => ({ ...d, cards: d.cards.map((c) => (c.id === card.id ? { ...c, listId: list.id, list: list.name, listPos: list.pos, boardId: board.id, board: board.name } : c)) }))
-    const res = await window.api.trelloUpdateCard({ id: card.id, idList: list.id, ...(crossBoard ? { idBoard: board.id } : {}) })
+    const res = await window.api.trelloUpdateCard(card.account ?? 'default', { id: card.id, idList: list.id, ...(crossBoard ? { idBoard: board.id } : {}) })
     error = res.ok ? null : res.error
     if (!res.ok || crossBoard) await s.refresh()
   }
@@ -108,8 +115,9 @@
     const name = newName.trim()
     if (!name || !g.listId) return
     // con filtro "me" la card nuova e' assegnata a me, altrimenti sparirebbe subito dalla vista
-    const meId = s.data?.boards.find((b) => b.id === g.boardId)?.members.find((m) => m.username === me)?.id
-    const res = await window.api.trelloCreateCard(g.listId, name, filters.who === 'me' ? meId : undefined)
+    const board = s.data?.boards.find((b) => b.id === g.boardId)
+    const meId = board?.members.find((m) => m.username === meIn(board.account))?.id
+    const res = await window.api.trelloCreateCard(board?.account ?? 'default', g.listId, name, filters.who === 'me' ? meId : undefined)
     error = res.ok ? null : res.error
     if (res.ok) { newName = ''; adding = null; await s.refresh() }
   }
@@ -154,11 +162,12 @@
                   <button class="link title" onclick={() => (openId = c.id)}>{c.name}</button>
                   <ClaudeButton small kind="trello" project={c.board} label="Apri {c.name} in Claude" open={(t, f) => openClaude(c, t, f)} />
                 </div>
-                {#if due || c.checkTotal || (filters.who !== 'me' && c.memberNames.length)}
+                {#if due || c.checkTotal || (filters.who !== 'me' && c.memberNames.length) || (multi && c.account)}
                   <div class="foot">
                     {#if due}<span class="due {due.cls}" title="Scadenza">{due.text}</span>{/if}
                     {#if c.checkTotal}<span class="chk" class:full={c.checkDone === c.checkTotal} title="Checklist">☑ {c.checkDone}/{c.checkTotal}</span>{/if}
                     {#if filters.who !== 'me' && c.memberNames.length}<span class="who" title={c.memberNames.join(', ')}>{c.memberNames.map(initials).join(' ')}</span>{/if}
+                    {#if multi && c.account}<span class="who" title="Account Trello">{accounts.name('trello', c.account)}</span>{/if}
                   </div>
                 {/if}
               </div>

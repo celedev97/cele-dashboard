@@ -13,8 +13,8 @@ export interface TrelloFilters {
 
 const low = (a: string[]): string[] => a.map((x) => x.toLowerCase())
 
-export function trelloFilter(cards: TrelloCard[], f: TrelloFilters, me: string, hiddenLists: Set<string>): TrelloCard[] {
-  const people = low(f.people).map((p) => (p === 'me' ? me.toLowerCase() : p))
+export function trelloFilter(cards: TrelloCard[], f: TrelloFilters, meOf: (c: TrelloCard) => string, hiddenLists: Set<string>): TrelloCard[] {
+  const people = low(f.people)
   const boards = low(f.boards)
   const lists = low(f.lists)
   const exLists = low(f.excludeLists)
@@ -23,9 +23,11 @@ export function trelloFilter(cards: TrelloCard[], f: TrelloFilters, me: string, 
   const now = Date.now()
   return cards.filter((c) => {
     const ms = c.members.map((m) => m.toLowerCase())
-    if (f.who === 'me' && !ms.includes(me.toLowerCase())) return false
+    // "me" e' l'utente dell'account da cui arriva la card
+    const me = meOf(c).toLowerCase()
+    if (f.who === 'me' && !ms.includes(me)) return false
     if (f.who === 'unassigned' && ms.length) return false
-    if (f.who === 'people' && people.length && !people.some((p) => ms.includes(p) || c.memberNames.some((n) => n.toLowerCase().includes(p)))) return false
+    if (f.who === 'people' && people.length && !people.map((p) => (p === 'me' ? me : p)).some((p) => ms.includes(p) || c.memberNames.some((n) => n.toLowerCase().includes(p)))) return false
     if (boards.length && !boards.includes(c.board.toLowerCase()) && !boards.includes(c.boardId)) return false
     const l = c.list.toLowerCase()
     if (lists.length && !lists.includes(l)) return false

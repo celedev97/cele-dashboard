@@ -13,6 +13,7 @@ import { checkUpdate, installUpdate } from './services/update'
 import { openInClaude, openPrInClaude, openTrelloInClaude } from './services/claude'
 import { loadSettings, saveSettings } from './settings'
 import { credentialsInfo, saveCredentials, migrateFromEnv } from './credentials'
+import { listAccounts } from './accounts'
 
 async function wrap<T>(fn: () => Promise<T>): Promise<Section<T>> {
   try {
@@ -20,6 +21,12 @@ async function wrap<T>(fn: () => Promise<T>): Promise<Section<T>> {
   } catch (e: any) {
     return { ok: false, error: e?.message ?? String(e) }
   }
+}
+
+/** Id account dal renderer: stringa breve, valida con i caratteri degli id (login GitHub inclusi). */
+function acc(a: unknown): string {
+  if (typeof a !== 'string' || !/^[A-Za-z0-9_-]{1,39}$/.test(a)) throw new Error('Account non valido')
+  return a
 }
 
 function registerIpc(): void {
@@ -39,18 +46,19 @@ function registerIpc(): void {
   ipcMain.handle('claude:open', (_e, issue) => wrap(async () => { await openInClaude(issue); return null }))
   ipcMain.handle('claude:open-pr', (_e, pr) => wrap(async () => { await openPrInClaude(pr); return null }))
   ipcMain.handle('claude:open-trello', (_e, c) => wrap(async () => { await openTrelloInClaude(c); return null }))
-  ipcMain.handle('jira', () => wrap(fetchJiraIssues))
-  ipcMain.handle('toggl', () => wrap(fetchTogglToday))
-  ipcMain.handle('prs', () => wrap(fetchPullRequests))
-  ipcMain.handle('forgejo:prs', () => wrap(fetchForgejoPrs))
-  ipcMain.handle('trello', () => wrap(fetchTrello))
-  ipcMain.handle('trello:checklists', (_e, id) => wrap(() => trelloChecklists(id)))
-  ipcMain.handle('trello:update', (_e, i) => wrap(async () => { await updateTrelloCard(i); return null }))
-  ipcMain.handle('trello:create', (_e, l, n, m) => wrap(async () => { await createTrelloCard(l, n, m); return null }))
-  ipcMain.handle('trello:checklist-op', (_e, op) => wrap(() => trelloChecklistOp(op)))
-  ipcMain.handle('toggl:meta', (_e, force) => wrap(() => fetchTogglMeta(force === true)))
-  ipcMain.handle('toggl:create', (_e, input) => wrap(() => createTogglEntry(input)))
-  ipcMain.handle('toggl:update', (_e, input) => wrap(() => updateTogglEntry(input)))
+  ipcMain.handle('accounts', () => listAccounts())
+  ipcMain.handle('jira', (_e, a) => wrap(() => fetchJiraIssues(acc(a))))
+  ipcMain.handle('toggl', (_e, a) => wrap(() => fetchTogglToday(acc(a))))
+  ipcMain.handle('prs', (_e, a) => wrap(() => fetchPullRequests(acc(a))))
+  ipcMain.handle('forgejo:prs', (_e, a) => wrap(() => fetchForgejoPrs(acc(a))))
+  ipcMain.handle('trello', (_e, a) => wrap(() => fetchTrello(acc(a))))
+  ipcMain.handle('trello:checklists', (_e, a, id) => wrap(() => trelloChecklists(acc(a), id)))
+  ipcMain.handle('trello:update', (_e, a, i) => wrap(async () => { await updateTrelloCard(acc(a), i); return null }))
+  ipcMain.handle('trello:create', (_e, a, l, n, m) => wrap(async () => { await createTrelloCard(acc(a), l, n, m); return null }))
+  ipcMain.handle('trello:checklist-op', (_e, a, op) => wrap(() => trelloChecklistOp(acc(a), op)))
+  ipcMain.handle('toggl:meta', (_e, a, force) => wrap(() => fetchTogglMeta(acc(a), force === true)))
+  ipcMain.handle('toggl:create', (_e, a, input) => wrap(() => createTogglEntry(acc(a), input)))
+  ipcMain.handle('toggl:update', (_e, a, input) => wrap(() => updateTogglEntry(acc(a), input)))
   ipcMain.handle('open-external', (_e, url: string) => {
     if (/^https:\/\//.test(url)) return shell.openExternal(url)
   })

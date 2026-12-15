@@ -2,13 +2,14 @@
   import type { PullRequest } from '@shared/types'
   import { ago } from '../lib/format'
   import ClaudeButton from './ClaudeButton.svelte'
+  import { accounts } from '../lib/accounts.svelte'
   let claudeError = $state<string | null>(null)
   const keyOf = (p: PullRequest): string => /\b([A-Z][A-Z0-9_]*)-\d+\b/.exec(p.title)?.[1] ?? ''
   async function openClaude(p: PullRequest, template?: string, folder?: string): Promise<void> {
     const res = await window.api.openPrInClaude({ url: p.url, title: p.title, number: p.number, repo: p.repo, template, folder })
     claudeError = res.ok ? null : res.error
   }
-  let { prs, showAuthor = false }: { prs: PullRequest[]; showAuthor?: boolean } = $props()
+  let { prs, showAuthor = false, module = 'github', showAccount = false }: { prs: PullRequest[]; showAuthor?: boolean; module?: string; showAccount?: boolean } = $props()
 
   type Tag = { text: string; kind: 'bad' | 'warn' | 'ok' | 'muted' | 'auto' | 'go' }
   /** tutti i requisiti soddisfatti (review, CI, conflitti) e non draft */
@@ -87,7 +88,7 @@
   </div>
   <div class="main">
     <button class="link title" onclick={() => window.api.openExternal(p.url)}>{p.title}</button>
-    <div class="meta">{p.repo}#{p.number}{showAuthor ? ` · ${p.author}` : ''} · {ago(p.updatedAt)}</div>
+    <div class="meta">{p.repo}#{p.number}{showAuthor ? ` · ${p.author}` : ''} · {ago(p.updatedAt)}{showAccount && p.account ? ` · ${accounts.name(module, p.account)}` : ''}</div>
     <div class="tags">{#each tags(p) as t}<span class="tag {t.kind}">{t.text}</span>{/each}</div>
   </div>
 {/snippet}

@@ -57,7 +57,7 @@ export async function openTrelloInClaude(c: ClaudeTrelloRef): Promise<void> {
   // le checklist non sono nei dati della dashboard: si leggono solo se il template le usa
   let checklist = ''
   if (template.includes('{checklist}') && /^[0-9a-f]{24}$/.test(String(c.id))) {
-    const lists = await trelloChecklists(c.id).catch(() => [])
+    const lists = await trelloChecklists(String(c.account || 'default'), c.id).catch(() => [])
     checklist = lists.map((l) => `${l.name}:\n${l.items.map((i) => `- [${i.done ? 'x' : ' '}] ${i.name}`).join('\n')}`).join('\n\n')
   }
   const prompt = template

@@ -10,11 +10,12 @@
   import { guard } from './lib/guard.svelte'
   import { refreshOnFocus, loadMissing } from './lib/store.svelte'
   import { views } from './lib/views.svelte'
+  import { accounts } from './lib/accounts.svelte'
   import { update } from './lib/update.svelte'
   import UpdateModal from './components/UpdateModal.svelte'
 
   // le impostazioni dicono quali card/moduli servono; i dati si caricano al primo bisogno (avvio, card aggiunta, modulo riacceso)
-  $effect(() => { views.load(); return refreshOnFocus() })
+  $effect(() => { views.load(); void accounts.load(); return refreshOnFocus() })
   $effect(() => { loadMissing() })
   // controllo aggiornamenti una volta, appena le impostazioni sono caricate
   let checkedUpdates = false
