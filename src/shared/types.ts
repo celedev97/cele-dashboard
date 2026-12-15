@@ -343,8 +343,8 @@ export interface CardInstance {
   config: Record<string, unknown>
 }
 export type CardId = string
-/** Una riga della dashboard: una card a tutta larghezza oppure due colonne di card */
-export type LayoutSegment = { full: CardId } | { cols: [CardId[], CardId[]] }
+/** Una riga della dashboard: una card a tutta larghezza oppure N colonne (affiancate, larghezza uguale) di card impilate */
+export type LayoutSegment = { full: CardId } | { cols: CardId[][] }
 
 /** Una dashboard: nome, icona e disposizione delle sue card (le card stanno in Settings.cards, ognuna in una sola dashboard). */
 export interface DashboardDef {

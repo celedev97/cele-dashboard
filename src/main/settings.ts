@@ -35,9 +35,9 @@ function sanitizeLayout(raw: unknown, cards: CardInstance[], used: Set<string>):
     if (s && typeof s === 'object' && 'full' in s) {
       const id = take(s.full)
       if (id) out.push({ full: id })
-    } else if (Array.isArray(s?.cols) && s.cols.length === 2) {
-      const c = s.cols.map((col: unknown) => (Array.isArray(col) ? col.map(take).filter((x): x is string => x !== null) : []))
-      if (c[0].length + c[1].length) out.push({ cols: [c[0], c[1]] })
+    } else if (Array.isArray(s?.cols) && s.cols.length >= 1 && s.cols.length <= 12) {
+      const c = s.cols.map((col: unknown) => (Array.isArray(col) ? col.map(take).filter((x): x is string => x !== null) : [])).filter((col: string[]) => col.length)
+      if (c.length) out.push({ cols: c })
     }
   }
   return out

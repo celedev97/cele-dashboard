@@ -5,19 +5,34 @@ import { views } from './views.svelte'
 export { DEFAULT_LAYOUT }
 
 export type Dest =
-  | { kind: 'before' | 'after'; target: CardId } // accanto a una card (stessa colonna, o a tutta larghezza se il bersaglio lo e')
-  | { kind: 'colEnd'; seg: number; col: 0 | 1 } // in fondo a una colonna
+  | { kind: 'before' | 'after'; target: CardId } // sopra/sotto una card, nella sua colonna (o riga a tutta larghezza)
+  | { kind: 'left' | 'right'; target: CardId } // nuova colonna a sinistra/destra della colonna della card
+  | { kind: 'colEnd'; seg: number; col: number } // in fondo a una colonna
   | { kind: 'gap'; index: number } // nuova riga a tutta larghezza prima del segmento `index`
 
-type Work = { full: CardId | null } | { cols: [CardId[], CardId[]] }
+type Work = { full: CardId | null } | { cols: CardId[][] }
 const isFull = (s: Work): s is { full: CardId | null } => 'full' in s
 
 function clone(l: LayoutSegment[]): Work[] {
-  return l.map((s) => ('full' in s ? { full: s.full } : { cols: [[...s.cols[0]], [...s.cols[1]]] as [CardId[], CardId[]] }))
+  return l.map((s) => ('full' in s ? { full: s.full } : { cols: s.cols.map((c) => [...c]) }))
 }
+/** Toglie colonne e righe vuote; una riga con una sola card diventa a tutta larghezza. */
 function finish(w: Work[]): LayoutSegment[] {
-  return w.filter((s) => (isFull(s) ? s.full !== null : s.cols[0].length + s.cols[1].length > 0)) as LayoutSegment[]
+  const out: LayoutSegment[] = []
+  for (const s of w) {
+    if (isFull(s)) {
+      if (s.full !== null) out.push({ full: s.full })
+      continue
+    }
+    const cols = s.cols.filter((c) => c.length)
+    if (!cols.length) continue
+    out.push(cols.length === 1 && cols[0].length === 1 ? { full: cols[0][0] } : { cols })
+  }
+  return out
 }
+const rowOf = (w: Work[], id: CardId): number => w.findIndex((s) => (isFull(s) ? s.full === id : s.cols.some((c) => c.includes(id))))
+/** Indice della colonna piu' corta (a parita', la prima). */
+const shortest = (cols: CardId[][]): number => cols.reduce((best, c, i) => (c.length < cols[best].length ? i : best), 0)
 
 export function moveCard(layout: LayoutSegment[], id: CardId, dest: Dest): LayoutSegment[] {
   const w = clone(layout)
@@ -25,22 +40,29 @@ export function moveCard(layout: LayoutSegment[], id: CardId, dest: Dest): Layou
   const segRef = dest.kind === 'colEnd' ? w[dest.seg] : null
   const gapRef = dest.kind === 'gap' ? (w[dest.index] ?? null) : null
   for (const s of w) {
-    if (isFull(s)) { if (s.full === id) s.full = null } else s.cols = [s.cols[0].filter((x) => x !== id), s.cols[1].filter((x) => x !== id)]
+    if (isFull(s)) { if (s.full === id) s.full = null } else s.cols = s.cols.map((c) => c.filter((x) => x !== id))
   }
   if (dest.kind === 'colEnd') {
-    if (segRef && !isFull(segRef)) segRef.cols[dest.col].push(id)
+    if (segRef && !isFull(segRef) && segRef.cols[dest.col]) segRef.cols[dest.col].push(id)
     else w.push({ full: id })
   } else if (dest.kind === 'gap') {
     const at = gapRef ? w.indexOf(gapRef) : -1
     w.splice(at < 0 ? w.length : at, 0, { full: id })
   } else {
-    const i = w.findIndex((s) => (isFull(s) ? s.full === dest.target : s.cols[0].includes(dest.target) || s.cols[1].includes(dest.target)))
+    const i = rowOf(w, dest.target)
     if (i < 0) w.push({ full: id })
     else {
       const s = w[i]
-      if (isFull(s)) w.splice(dest.kind === 'before' ? i : i + 1, 0, { full: id })
+      if (dest.kind === 'left' || dest.kind === 'right') {
+        // nuova colonna accanto a quella del bersaglio (una riga a tutta larghezza diventa due colonne)
+        if (isFull(s)) w[i] = { cols: dest.kind === 'left' ? [[id], [dest.target]] : [[dest.target], [id]] }
+        else {
+          const ci = s.cols.findIndex((c) => c.includes(dest.target))
+          s.cols.splice(dest.kind === 'left' ? ci : ci + 1, 0, [id])
+        }
+      } else if (isFull(s)) w.splice(dest.kind === 'before' ? i : i + 1, 0, { full: id })
       else {
-        const col = s.cols[0].includes(dest.target) ? s.cols[0] : s.cols[1]
+        const col = s.cols.find((c) => c.includes(dest.target))!
         const j = col.indexOf(dest.target)
         col.splice(dest.kind === 'before' ? j : j + 1, 0, id)
       }
@@ -52,19 +74,18 @@ export function moveCard(layout: LayoutSegment[], id: CardId, dest: Dest): Layou
 /** Alterna tra card a larghezza intera e card in colonna. */
 export function toggleWide(layout: LayoutSegment[], id: CardId): LayoutSegment[] {
   const w = clone(layout)
-  const i = w.findIndex((s) => (isFull(s) ? s.full === id : s.cols[0].includes(id) || s.cols[1].includes(id)))
+  const i = rowOf(w, id)
   if (i < 0) return layout
   const s = w[i]
   if (isFull(s)) {
     const prev = w[i - 1]
     const next = w[i + 1]
     s.full = null
-    const shorter = (c: [CardId[], CardId[]]): 0 | 1 => (c[1].length < c[0].length ? 1 : 0)
-    if (prev && !isFull(prev)) prev.cols[shorter(prev.cols)].push(id)
-    else if (next && !isFull(next)) next.cols[shorter(next.cols)].unshift(id)
-    else w[i] = { cols: [[id], []] }
+    if (prev && !isFull(prev)) prev.cols[shortest(prev.cols)].push(id)
+    else if (next && !isFull(next)) next.cols[shortest(next.cols)].unshift(id)
+    else w[i] = { cols: [[id]] }
   } else {
-    s.cols = [s.cols[0].filter((x) => x !== id), s.cols[1].filter((x) => x !== id)]
+    s.cols = s.cols.map((c) => c.filter((x) => x !== id))
     w.splice(i + 1, 0, { full: id })
   }
   return finish(w)
@@ -72,15 +93,15 @@ export function toggleWide(layout: LayoutSegment[], id: CardId): LayoutSegment[]
 
 /** Toglie una card dal layout (le righe rimaste vuote spariscono). */
 export function removeFromLayout(layout: LayoutSegment[], id: CardId): LayoutSegment[] {
-  return finish(clone(layout).map((s) => (isFull(s) ? (s.full === id ? { full: null } : s) : { cols: [s.cols[0].filter((x) => x !== id), s.cols[1].filter((x) => x !== id)] as [CardId[], CardId[]] })))
+  return finish(clone(layout).map((s) => (isFull(s) ? (s.full === id ? { full: null } : s) : { cols: s.cols.map((c) => c.filter((x) => x !== id)) })))
 }
 
-/** Aggiunge una card in fondo: a tutta larghezza, oppure nella colonna piu' corta dell'ultima riga a due colonne. */
+/** Aggiunge una card in fondo: a tutta larghezza, oppure nella colonna piu' corta dell'ultima riga a colonne. */
 export function appendToLayout(layout: LayoutSegment[], id: CardId, wide: boolean): LayoutSegment[] {
   const w = clone(layout)
   const last = w[w.length - 1]
-  if (!wide && last && !isFull(last)) last.cols[last.cols[1].length < last.cols[0].length ? 1 : 0].push(id)
-  else w.push(wide ? { full: id } : { cols: [[id], []] })
+  if (!wide && last && !isFull(last)) last.cols[shortest(last.cols)].push(id)
+  else w.push(wide ? { full: id } : { cols: [[id]] })
   return finish(w)
 }
 
@@ -91,7 +112,7 @@ let activeId = $state(localStorage.getItem('dashboard.active') ?? '')
 let dashDialog = $state<string | null>(null)
 
 const uid = (prefix: string): string => `${prefix}-${Date.now().toString(36)}${counter++}`
-const idsOf = (segs: LayoutSegment[]): CardId[] => segs.flatMap((s) => ('full' in s ? [s.full] : [...s.cols[0], ...s.cols[1]]))
+const idsOf = (segs: LayoutSegment[]): CardId[] => segs.flatMap((s) => ('full' in s ? [s.full] : s.cols.flat()))
 
 export const layout = {
   get editing() { return editing },
@@ -196,7 +217,7 @@ export const layout = {
     const taken = new Set(keep.map((c) => c.id))
     const map = new Map(DEFAULT_CARDS.map((c) => [c.id, taken.has(c.id) ? uid(c.id) : c.id]))
     const cards = [...keep, ...DEFAULT_CARDS.map((c) => ({ id: map.get(c.id)!, type: c.type, config: structuredClone(c.config) }))]
-    const next: LayoutSegment[] = DEFAULT_LAYOUT.map((s) => ('full' in s ? { full: map.get(s.full)! } : { cols: [s.cols[0].map((x) => map.get(x)!), s.cols[1].map((x) => map.get(x)!)] as [CardId[], CardId[]] }))
+    const next: LayoutSegment[] = DEFAULT_LAYOUT.map((s) => ('full' in s ? { full: map.get(s.full)! } : { cols: s.cols.map((c) => c.map((x) => map.get(x)!)) }))
     void this.save({ cards, layout: next })
   }
 }

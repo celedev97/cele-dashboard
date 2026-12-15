@@ -13,6 +13,8 @@
 
   let dragging = $state<CardId | null>(null)
   let over = $state('') // chiave della zona di rilascio evidenziata
+  // durante il trascinamento le card si riducono all'intestazione: tutto sta in schermo e i bersagli sono vicini
+  let compact = $state(false)
 
   function onover(e: DragEvent, key: string): void {
     if (!dragging) return
@@ -26,11 +28,16 @@
     e.stopPropagation()
     const id = dragging
     dragging = null
+    compact = false
     over = ''
     if (!(dest.kind !== 'colEnd' && dest.kind !== 'gap' && dest.target === id)) layout.move(id, dest)
   }
   function cardDest(e: DragEvent, target: CardId): Dest {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    // fasce laterali (1/4 della larghezza, almeno 48px): nuova colonna accanto; altrimenti sopra/sotto nella stessa colonna
+    const edge = Math.max(48, r.width / 4)
+    if (e.clientX < r.left + edge) return { kind: 'left', target }
+    if (e.clientX > r.right - edge) return { kind: 'right', target }
     return { kind: e.clientY < r.top + r.height / 2 ? 'before' : 'after', target }
   }
   const segs = $derived(layout.segments)
@@ -39,7 +46,7 @@
 <div class="dash">
   {#if layout.editing}
     <div class="editbar">
-      <span>✎ <b>{layout.active?.name}</b>: trascina le card per spostarle, <b>⤢</b> per la larghezza intera, <b>✕</b> per toglierle. Si salva da solo.</span>
+      <span>✎ <b>{layout.active?.name}</b>: trascina le card per spostarle (ai lati di un'altra card per affiancarle, sopra/sotto per impilarle, tra le righe per una riga intera), <b>⤢</b> per la larghezza intera, <b>✕</b> per toglierle. Si salva da solo.</span>
       <span class="grow"></span>
       <button onclick={() => (layout.dialog = layout.active?.id ?? null)}>Dashboard...</button>
       <button onclick={() => (adding = true)}>+ Aggiungi card</button>
@@ -51,7 +58,7 @@
   <div class="flow">
     {#snippet gap(index: number)}
       {#if layout.editing}
-        <div class="gap" class:hot={over === `gap${index}`} role="presentation"
+        <div class="gap" class:live={dragging} class:hot={over === `gap${index}`} role="presentation"
           ondragover={(e) => onover(e, `gap${index}`)} ondrop={(e) => drop(e, { kind: 'gap', index })}>
           {#if dragging}<span>a tutta larghezza qui</span>{/if}
         </div>
@@ -61,10 +68,10 @@
     {#snippet card(id: CardId)}
       {@const C = CARD_COMPONENTS[layout.card(id)?.type ?? '']}
       <div class="card" class:edit={layout.editing} class:drag={dragging === id}
-        class:before={over === `${id}:before`} class:after={over === `${id}:after`}
+        class:before={over === `${id}:before`} class:after={over === `${id}:after`} class:left={over === `${id}:left`} class:right={over === `${id}:right`}
         role="presentation" draggable={layout.editing}
-        ondragstart={(e) => { dragging = id; e.dataTransfer?.setData('text/plain', id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move' }}
-        ondragend={() => { dragging = null; over = '' }}
+        ondragstart={(e) => { dragging = id; e.dataTransfer?.setData('text/plain', id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; setTimeout(() => (compact = dragging !== null), 0) }}
+        ondragend={() => { dragging = null; compact = false; over = '' }}
         ondragover={(e) => { const d = cardDest(e, id); onover(e, `${id}:${d.kind}`) }}
         ondrop={(e) => drop(e, cardDest(e, id))}>
         {#if layout.editing}
@@ -76,7 +83,7 @@
             <button class="rm" onclick={() => layout.remove(id)} title="Rimuovi dalla dashboard" aria-label="Rimuovi {layout.title(id)} dalla dashboard">✕</button>
           </div>
         {/if}
-        <div class="body" class:inert={layout.editing}>{#if !C}<p class="unknown">Card di tipo sconosciuto</p>{:else if cardEnabled(layout.card(id)?.type ?? '')}<C cardId={id} />{:else}<div class="off">Modulo {moduleName(layout.card(id)?.type ?? '')} disattivato: riattivalo in Impostazioni > Moduli.</div>{/if}</div>
+        <div class="body" class:inert={layout.editing} class:folded={compact}>{#if !C}<p class="unknown">Card di tipo sconosciuto</p>{:else if cardEnabled(layout.card(id)?.type ?? '')}<C cardId={id} />{:else}<div class="off">Modulo {moduleName(layout.card(id)?.type ?? '')} disattivato: riattivalo in Impostazioni > Moduli.</div>{/if}</div>
       </div>
     {/snippet}
 
@@ -88,16 +95,12 @@
       {#if 'full' in seg}
         {@render card(seg.full)}
       {:else}
-        {@const single = seg.cols[0].length === 0 || seg.cols[1].length === 0}
-        <div class="cols" class:single class:stretch={i < segs.length - 1}>
-          {#each [0, 1] as const as c (c)}
-            {#if seg.cols[c].length || layout.editing}
-              <div class="col" class:hot={over === `col${i}-${c}`} role="presentation"
-                ondragover={(e) => onover(e, `col${i}-${c}`)} ondrop={(e) => drop(e, { kind: 'colEnd', seg: i, col: c })}>
-                {#each seg.cols[c] as id (id)}{@render card(id)}{/each}
-                {#if layout.editing && !seg.cols[c].length}<div class="empty">Trascina qui</div>{/if}
-              </div>
-            {/if}
+        <div class="cols" class:stretch={i < segs.length - 1} style="grid-template-columns: repeat({seg.cols.length}, minmax(0, 1fr))">
+          {#each seg.cols as col, c (col[0])}
+            <div class="col" class:hot={over === `col${i}-${c}`} role="presentation"
+              ondragover={(e) => onover(e, `col${i}-${c}`)} ondrop={(e) => drop(e, { kind: 'colEnd', seg: i, col: c })}>
+              {#each col as id (id)}{@render card(id)}{/each}
+            </div>
           {/each}
         </div>
       {/if}
@@ -137,8 +140,7 @@
   .big { padding: 40px; }
   .dash { display: flex; flex-direction: column; gap: 12px; padding: 14px; min-height: 100%; }
   .flow { display: flex; flex-direction: column; gap: 12px; }
-  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
-  .cols.single { grid-template-columns: 1fr; }
+  .cols { display: grid; gap: 12px; align-items: start; }
   /* con altre card sotto, le due colonne arrivano alla stessa altezza: l'ultima card di ogni colonna si allunga */
   .cols.stretch { align-items: stretch; }
   .cols.stretch .col > :global(.card:last-child) { flex: 1; }
@@ -152,6 +154,9 @@
   .card.edit { outline: 1px dashed var(--muted); outline-offset: 2px; cursor: grab; }
   .card.drag { opacity: .4; }
   .card.before::before, .card.after::after { content: ''; position: absolute; left: 0; right: 0; height: 4px; background: var(--accent); border-radius: 2px; z-index: 5; }
+  .card.left::before, .card.right::after { content: ''; position: absolute; top: 0; bottom: 0; width: 4px; background: var(--accent); border-radius: 2px; z-index: 5; }
+  .card.left::before { left: -8px; }
+  .card.right::after { right: -8px; }
   .card.before::before { top: -8px; }
   .card.after::after { bottom: -8px; }
   .chrome { display: flex; align-items: center; gap: 8px; padding: 4px 8px; margin-bottom: 4px; background: #1e2433; border-radius: 8px; font-size: 12px; }
@@ -159,6 +164,8 @@
   .chrome button { padding: 0 8px; }
   .body.inert { pointer-events: none; user-select: none; max-height: 320px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
   .gap { height: 14px; margin: -7px 0; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--accent); }
+  .gap.live { height: 26px; margin: -6px 0; }
+  .body.folded { display: none; }
   .gap.hot { background: rgba(110, 168, 254, .2); border: 1px dashed var(--accent); height: 34px; margin: -7px 0; }
   .col.hot { background: rgba(110, 168, 254, .1); outline: 1px dashed var(--accent); }
   .empty { border: 1px dashed var(--border); border-radius: 10px; padding: 24px; text-align: center; color: var(--muted); font-size: 13px; }
