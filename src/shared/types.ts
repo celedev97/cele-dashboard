@@ -257,6 +257,7 @@ export interface DashboardApi {
   onUpdateProgress: (cb: (percent: number) => void) => () => void
   pickFolder: () => Promise<string | null>
   openInClaude: (issue: ClaudeIssueRef) => Promise<Section<null>>
+  openMultiInClaude: (ref: ClaudeMultiRef) => Promise<Section<null>>
   openPrInClaude: (pr: ClaudePrRef) => Promise<Section<null>>
   openTrelloInClaude: (card: ClaudeTrelloRef) => Promise<Section<null>>
 }
@@ -310,6 +311,12 @@ export interface ClaudeSettings {
   defaultPrompt: string
   /** Placeholder: {key} (puo' essere vuoto) {url} {title} {number} {repo} */
   defaultPrPrompt: string
+  /** Selezione di piu' storie. Placeholder: {keys} (separate da spazio) {stories} (una riga per storia, formato multiLine) {count} */
+  multiPrompt: string
+  /** Formato di una riga di {stories}. Placeholder: {key} {summary} {url} */
+  multiLine: string
+  /** Cartella per l'avvio multiplo; vuota = cartella di default */
+  multiFolder: string
   projects: ProjectRule[]
 }
 
@@ -398,6 +405,15 @@ export interface ClaudeTrelloRef {
   list: string
   labels: string[]
   due: string | null
+}
+
+/** Avvio di Claude su piu' storie selezionate (anche di progetti diversi). */
+export interface ClaudeMultiRef {
+  issues: { key: string; summary: string }[]
+  /** se presenti sostituiscono template, formato riga e cartella configurati (uso singolo) */
+  template?: string
+  line?: string
+  folder?: string
 }
 
 export interface ClaudeIssueRef {

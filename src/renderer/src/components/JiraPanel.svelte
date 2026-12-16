@@ -6,6 +6,7 @@
   import { statusColors } from '../lib/badge'
   import Panel from './Panel.svelte'
   import ClaudeButton from './ClaudeButton.svelte'
+  import MultiClaude from './MultiClaude.svelte'
 
   let { cardId = '' }: { cardId?: string } = $props()
 
@@ -63,6 +64,27 @@
     }
     return { groups: [...m.values()], none }
   })
+  // ---------- selezione multipla (checkbox visibile in hover, o sempre se c'e' una selezione) ----------
+  let picked = $state<Record<string, boolean>>({})
+  let lastPicked: string | null = null
+  // ordine come mostrato (anche raggruppato per epica): serve a shift+clic per gli intervalli
+  const order = $derived(groupEpic ? [...epicGroups.groups.flatMap((g) => g.items), ...epicGroups.none] : visible)
+  // la selezione segue cio' che e' visibile: filtri o refresh che tolgono una storia la deselezionano
+  const selected = $derived(order.filter((i) => picked[i.key]))
+  function pickOne(e: MouseEvent, key: string): void {
+    const on = (e.currentTarget as HTMLInputElement).checked
+    const keys = order.map((i) => i.key)
+    if (e.shiftKey && lastPicked && keys.includes(lastPicked)) {
+      const [a, b] = [keys.indexOf(lastPicked), keys.indexOf(key)].sort((x, y) => x - y)
+      for (const k of keys.slice(a, b + 1)) picked[k] = on
+    } else picked[key] = on
+    lastPicked = key
+  }
+  function pickGroup(items: typeof visible, on: boolean): void {
+    for (const i of items) picked[i.key] = on
+  }
+  const clearPicked = (): void => { picked = {}; lastPicked = null }
+
   function toggleStatus(status: string): void {
     const set = new Set(hidden)
     const k = status.toLowerCase()
@@ -74,6 +96,7 @@
 
 {#snippet row(i: (typeof visible)[number])}
   {@const col = statusColors(i.status, i.statusCategory)}
+  <input type="checkbox" class="pick" class:show={selected.length > 0} checked={!!picked[i.key]} onclick={(e) => pickOne(e, i.key)} aria-label="Seleziona {i.key}" />
   <ClaudeButton kind="issue" project={i.project} label="Apri {i.key} in Claude" open={(t, f) => openClaude(i.key, i.summary, t, f)} />
   <button class="link key" onclick={() => window.api.openExternal(i.url)}>{i.key}</button>
   <span class="sum">{i.summary}{#if showEpic && !groupEpic && i.epicName}<span class="epic" title="Epica {i.epicKey}">{i.epicName}</span>{/if}</span>
@@ -109,6 +132,7 @@
         <li class="egroup">
           <div class="ehead">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z" /></svg>
+            <input type="checkbox" class="pick" class:show={selected.length > 0} checked={g.items.every((x) => picked[x.key])} onclick={(e) => pickGroup(g.items, (e.currentTarget as HTMLInputElement).checked)} aria-label="Seleziona tutte le storie di {g.name}" />
             {#if g.key}<button class="link" onclick={() => window.api.openExternal(g.url)} title={g.key}>{g.name}</button>{:else}{g.name}{/if}
             <b>{g.items.length}</b>
           </div>
@@ -127,6 +151,7 @@
       {/each}
     {/if}
   </ul>
+  {#if selected.length}<MultiClaude issues={selected.map((i) => ({ key: i.key, summary: i.summary }))} onclear={clearPicked} onerror={(m) => (claudeError = m)} />{/if}
 </Panel>
 
 <style>
@@ -139,6 +164,8 @@
   .chip { border-radius: 999px; font-size: 12px; padding: 1px 10px; }
   .chip b { font-weight: 500; opacity: .7; margin-left: 2px; }
   .chip.off { color: var(--muted); text-decoration: line-through; background: none; }
+  .pick { width: 14px; height: 14px; margin: 0; flex: none; opacity: 0; cursor: pointer; accent-color: var(--accent); }
+  li:hover .pick, .erow:hover .pick, .ehead:hover .pick, .pick.show, .pick:focus-visible { opacity: 1; }
   .reset { font-size: 12px; }
   .err { color: var(--bad); font-size: 13px; margin: 0 0 8px; }
   ul { list-style: none; margin: 0; padding: 0; overflow: auto; }

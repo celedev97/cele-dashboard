@@ -294,6 +294,18 @@
       <label>Prompt di default (PR)
         <input bind:value={form.claude.defaultPrPrompt} />
       </label>
+      <label>Prompt per piu' storie selezionate (placeholder: <code>{'{keys}'}</code> <code>{'{stories}'}</code> <code>{'{count}'}</code>; es. <code>/asuit-epic {'{keys}'}</code>)
+        <input bind:value={form.claude.multiPrompt} />
+      </label>
+      <label>Riga di <code>{'{stories}'}</code> (placeholder: <code>{'{key}'}</code> <code>{'{summary}'}</code> <code>{'{url}'}</code>)
+        <input bind:value={form.claude.multiLine} />
+      </label>
+      <label>Cartella per piu' storie (vuota = cartella di default)
+        <div class="row">
+          <input bind:value={form.claude.multiFolder} placeholder="(vuota)" />
+          <button onclick={() => browse(form!.claude.multiFolder, (v) => (form!.claude.multiFolder = v))}>Sfoglia</button>
+        </div>
+      </label>
 
       <h3>Regole per progetto</h3>
       <div class="grid head"><span>Progetto</span><span>Cartella</span><span>Prompt issue</span><span>Prompt PR</span><span></span></div>

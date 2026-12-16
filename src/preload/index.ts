@@ -32,6 +32,7 @@ const api: DashboardApi = {
   },
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
   openInClaude: (issue) => ipcRenderer.invoke('claude:open', issue),
+  openMultiInClaude: (ref) => ipcRenderer.invoke('claude:open-multi', ref),
   openPrInClaude: (pr) => ipcRenderer.invoke('claude:open-pr', pr),
   openTrelloInClaude: (c) => ipcRenderer.invoke('claude:open-trello', c)
 }

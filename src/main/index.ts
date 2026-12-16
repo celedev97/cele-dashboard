@@ -10,7 +10,7 @@ import { fetchForgejoPrs } from './services/forgejo'
 import { fetchTrello, trelloChecklists, updateTrelloCard, createTrelloCard, trelloChecklistOp } from './services/trello'
 import { exportBackup, importBackup } from './backup'
 import { checkUpdate, installUpdate } from './services/update'
-import { openInClaude, openPrInClaude, openTrelloInClaude } from './services/claude'
+import { openInClaude, openMultiInClaude, openPrInClaude, openTrelloInClaude } from './services/claude'
 import { loadSettings, saveSettings } from './settings'
 import { credentialsInfo, saveCredentials, migrateFromEnv } from './credentials'
 import { listAccounts } from './accounts'
@@ -44,6 +44,7 @@ function registerIpc(): void {
     return r.canceled ? null : r.filePaths[0]
   })
   ipcMain.handle('claude:open', (_e, issue) => wrap(async () => { await openInClaude(issue); return null }))
+  ipcMain.handle('claude:open-multi', (_e, ref) => wrap(async () => { await openMultiInClaude(ref); return null }))
   ipcMain.handle('claude:open-pr', (_e, pr) => wrap(async () => { await openPrInClaude(pr); return null }))
   ipcMain.handle('claude:open-trello', (_e, c) => wrap(async () => { await openTrelloInClaude(c); return null }))
   ipcMain.handle('accounts', () => listAccounts())

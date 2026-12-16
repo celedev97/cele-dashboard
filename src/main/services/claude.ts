@@ -1,5 +1,5 @@
 import { shell } from 'electron'
-import type { ClaudeIssueRef, ClaudePrRef, ClaudeTrelloRef } from '../../shared/types'
+import type { ClaudeIssueRef, ClaudeMultiRef, ClaudePrRef, ClaudeTrelloRef } from '../../shared/types'
 import { getCredential } from '../credentials'
 import { loadSettings } from '../settings'
 import { trelloChecklists } from './trello'
@@ -23,6 +23,29 @@ export async function openInClaude(issue: ClaudeIssueRef): Promise<void> {
     .replaceAll('{summary}', String(issue.summary ?? '').slice(0, 300))
   const folder = issue.folder?.trim() || rule?.folder.trim() || claude.defaultFolder.trim()
   await launch(prompt, folder)
+}
+
+/**
+ * Piu' storie in un'unica sessione (anche di progetti diversi, es. APCUP + APCPS): un solo template globale,
+ * non quelli per progetto. Placeholder: {keys} {stories} {count}.
+ */
+export async function openMultiInClaude(ref: ClaudeMultiRef): Promise<void> {
+  const issues = Array.isArray(ref.issues) ? ref.issues : []
+  if (!issues.length) throw new Error('Nessuna storia selezionata')
+  if (issues.length > 50) throw new Error('Troppe storie selezionate (massimo 50)')
+  for (const i of issues) if (!KEY_RE.test(String(i?.key))) throw new Error(`Chiave Jira non valida: ${i?.key}`)
+  const { claude } = loadSettings()
+  const base = getCredential('jira', 'baseUrl').replace(/\/$/, '')
+  const line = ref.line?.trim() || claude.multiLine
+  const stories = issues
+    .map((i) => line.replaceAll('{key}', i.key).replaceAll('{url}', `${base}/browse/${i.key}`).replaceAll('{summary}', String(i.summary ?? '').slice(0, 300)))
+    .join('\n')
+  const template = ref.template?.trim() || claude.multiPrompt
+  const prompt = template
+    .replaceAll('{keys}', issues.map((i) => i.key).join(' '))
+    .replaceAll('{count}', String(issues.length))
+    .replaceAll('{stories}', stories)
+  await launch(prompt, ref.folder?.trim() || claude.multiFolder.trim() || claude.defaultFolder.trim())
 }
 
 const PR_KEY_RE = /\b([A-Z][A-Z0-9_]*)-\d+\b/

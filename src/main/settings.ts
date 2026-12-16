@@ -81,6 +81,9 @@ export const DEFAULT_SETTINGS: Settings = {
     defaultFolder: '',
     defaultPrompt: '{url}',
     defaultPrPrompt: '{url}',
+    multiPrompt: 'Lavora su queste {count} storie:\n{stories}',
+    multiLine: '- {key}: {summary} ({url})',
+    multiFolder: '',
     projects: [
       { key: 'MGWD', folder: '', prompt: '/wj-story {key}', prPrompt: '/wj-review {key}' },
       { key: 'APCUP', folder: '', prompt: '/asuit-story {key}', prPrompt: '' }
@@ -137,6 +140,9 @@ function sanitize(raw: any): Settings {
       defaultFolder: str(c.defaultFolder, ''),
       defaultPrompt: str(c.defaultPrompt, DEFAULT_SETTINGS.claude.defaultPrompt),
       defaultPrPrompt: str(c.defaultPrPrompt, DEFAULT_SETTINGS.claude.defaultPrPrompt),
+      multiPrompt: str(c.multiPrompt, DEFAULT_SETTINGS.claude.multiPrompt),
+      multiLine: str(c.multiLine, DEFAULT_SETTINGS.claude.multiLine),
+      multiFolder: str(c.multiFolder, ''),
       projects: Array.isArray(c.projects)
         ? c.projects
             .map((p: any) => ({ key: str(p?.key, '').trim().toUpperCase(), folder: str(p?.folder, '').trim(), prompt: str(p?.prompt, ''), prPrompt: str(p?.prPrompt, '') }))
