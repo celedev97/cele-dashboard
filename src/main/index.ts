@@ -88,7 +88,7 @@ function createWindow(): void {
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
-// dati utente sempre in %APPDATA%\cele-work, qualunque sia il nome del prodotto (Cele Work)
+// dati utente sempre in %APPDATA%\cele-work, qualunque sia il nome del prodotto (Cele Dashboard)
 app.setPath('userData', join(app.getPath('appData'), 'cele-work'))
 
 // una sola istanza: se ce n'e' gia' una, questa esce e quella aperta torna in primo piano

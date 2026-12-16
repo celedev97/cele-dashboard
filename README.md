@@ -1,4 +1,4 @@
-# cele_work
+# cele-dashboard
 
 Mini-dashboard Electron: task Jira in sospeso, Toggl di oggi, stato PR (via `gh`).
 

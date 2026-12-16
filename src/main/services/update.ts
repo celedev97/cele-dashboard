@@ -46,7 +46,7 @@ async function find(): Promise<Found> {
   const current = app.isPackaged ? app.getVersion() : 'dev'
   const base: UpdateInfo = { packaged: app.isPackaged, current, latest: '', available: false, url: '', notes: '', assetName: null }
   if (!app.isPackaged) return { info: base, downloadUrl: null, size: 0, sha256: '' }
-  const res = await fetch(API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': `cele-work/${current}` }, signal: AbortSignal.timeout(10_000) })
+  const res = await fetch(API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': `cele-dashboard/${current}` }, signal: AbortSignal.timeout(10_000) })
   if (res.status === 404) return { info: base, downloadUrl: null, size: 0, sha256: '' } // ancora nessuna release
   if (!res.ok) throw new Error(`GitHub ${res.status}`)
   const rel: any = await res.json()
@@ -70,13 +70,13 @@ export async function installUpdate(win: BrowserWindow | null): Promise<void> {
   if (!downloadUrl || !info.assetName) throw new Error('La release non ha un installer per questo sistema: scaricalo dalla pagina della release')
   if (!/^https:\/\/github\.com\/celedev97\/cele-dashboard\/releases\/download\//.test(downloadUrl)) throw new Error('URL di download non valido')
 
-  const file = join(mkdtempSync(join(tmpdir(), 'cele-work-update-')), info.assetName)
+  const file = join(mkdtempSync(join(tmpdir(), 'cele-dashboard-update-')), info.assetName)
   // Il flusso Readable.fromWeb + pipeline nell'app pacchettizzata ha prodotto file della stessa dimensione ma con byte
   // sbagliati (l'installer NSIS poi falliva il controllo di integrita'): si scrive a mano, copiando ogni chunk, e si
   // verifica lo sha256 pubblicato da GitHub, riprovando se non torna.
   let ok = false
   for (let attempt = 0; attempt < 3 && !ok; attempt++) {
-    const res = await fetch(downloadUrl, { headers: { 'User-Agent': `cele-work/${info.current}` } })
+    const res = await fetch(downloadUrl, { headers: { 'User-Agent': `cele-dashboard/${info.current}` } })
     if (!res.ok || !res.body) throw new Error(`Download fallito (${res.status})`)
     const hash = createHash('sha256')
     const out = await open(file, 'w')
@@ -105,7 +105,7 @@ export async function installUpdate(win: BrowserWindow | null): Promise<void> {
     spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref()
     app.quit()
   } else if (process.platform === 'darwin') {
-    const mount = mkdtempSync(join(tmpdir(), 'cele-work-mount-'))
+    const mount = mkdtempSync(join(tmpdir(), 'cele-dashboard-mount-'))
     await run('hdiutil', ['attach', file, '-nobrowse', '-quiet', '-mountpoint', mount])
     try {
       const { stdout } = await run('ls', [mount])

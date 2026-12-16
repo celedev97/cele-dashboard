@@ -52,9 +52,9 @@ jobs:
         with:
           name: ${{ matrix.name }}
           path: |
-            dist/cele-work-*-setup.exe
-            dist/cele-work-*-mac-*.dmg
-            dist/cele-work-*-linux-x64.deb
+            dist/cele-dashboard-*-setup.exe
+            dist/cele-dashboard-*-mac-*.dmg
+            dist/cele-dashboard-*-linux-x64.deb
           if-no-files-found: error
 
   release:

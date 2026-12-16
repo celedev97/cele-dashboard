@@ -29,9 +29,9 @@ function open(text: string, pass: string): Payload {
   try {
     f = JSON.parse(text)
   } catch {
-    throw new Error('Il file non e\' un backup di Cele Work')
+    throw new Error('Il file non e\' un backup di Cele Dashboard')
   }
-  if (f?.app !== 'cele-work' || f.v !== 1) throw new Error('Il file non e\' un backup di Cele Work (o e\' di una versione piu\' nuova)')
+  if (f?.app !== 'cele-work' || f.v !== 1) throw new Error('Il file non e\' un backup di Cele Dashboard (o e\' di una versione piu\' nuova)')
   try {
     const d = createDecipheriv('aes-256-gcm', key(pass, Buffer.from(f.salt, 'base64')), Buffer.from(f.iv, 'base64'))
     d.setAuthTag(Buffer.from(f.tag, 'base64'))
@@ -44,7 +44,7 @@ function open(text: string, pass: string): Payload {
 /** null = annullato dall'utente nel selettore di file */
 export async function exportBackup(win: BrowserWindow | null, pass: string, withSettings: boolean): Promise<string | null> {
   if (typeof pass !== 'string' || pass.length < MIN_PASS) throw new Error(`La passphrase deve avere almeno ${MIN_PASS} caratteri`)
-  const opts = { title: 'Esporta backup', defaultPath: 'cele-work-backup.cwbackup', filters: [{ name: 'Backup Cele Work', extensions: ['cwbackup'] }] }
+  const opts = { title: 'Esporta backup', defaultPath: 'cele-dashboard-backup.cwbackup', filters: [{ name: 'Backup Cele Dashboard', extensions: ['cwbackup'] }] }
   const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
   if (r.canceled || !r.filePath) return null
   writeFileSync(r.filePath, seal({ credentials: exportCredentialsPlain(), ...(withSettings ? { settings: loadSettings() } : {}) }, pass), 'utf8')
@@ -53,7 +53,7 @@ export async function exportBackup(win: BrowserWindow | null, pass: string, with
 
 /** null = annullato; altrimenti cosa e' stato ripristinato */
 export async function importBackup(win: BrowserWindow | null, pass: string): Promise<{ credentials: boolean; settings: boolean } | null> {
-  const opts = { title: 'Importa backup', filters: [{ name: 'Backup Cele Work', extensions: ['cwbackup'] }], properties: ['openFile' as const] }
+  const opts = { title: 'Importa backup', filters: [{ name: 'Backup Cele Dashboard', extensions: ['cwbackup'] }], properties: ['openFile' as const] }
   const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
   if (r.canceled || !r.filePaths[0]) return null
   const p = open(readFileSync(r.filePaths[0], 'utf8'), String(pass ?? ''))

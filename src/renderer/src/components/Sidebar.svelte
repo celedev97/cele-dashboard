@@ -35,7 +35,7 @@
     <span class="ic">{collapsed ? '»' : '«'}</span>{#if !collapsed}<span class="t">Comprimi</span>{/if}
   </button>
   {#if update.version}
-    <span class="ver" title={update.version === 'dev' ? 'Build di sviluppo' : `Cele Work ${update.version}`}>{update.version === 'dev' ? 'dev' : collapsed ? update.version.split('.').slice(0, 2).join('.') : `v${update.version}`}</span>
+    <span class="ver" title={update.version === 'dev' ? 'Build di sviluppo' : `Cele Dashboard ${update.version}`}>{update.version === 'dev' ? 'dev' : collapsed ? update.version.split('.').slice(0, 2).join('.') : `v${update.version}`}</span>
   {/if}
 </nav>
 

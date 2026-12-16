@@ -112,7 +112,7 @@ export async function createTogglEntry(account: string, input: TogglCreateInput)
   const meta = await fetchTogglMeta(account, false)
   const project = input.projectId ? meta.projects.find((p) => p.id === input.projectId) : undefined
   const body = {
-    created_with: 'cele_work',
+    created_with: 'cele_dashboard',
     workspace_id: project?.workspaceId ?? meta.workspaceId,
     description: input.description,
     start: iso(input.startMs),

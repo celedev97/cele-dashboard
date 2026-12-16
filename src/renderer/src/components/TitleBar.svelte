@@ -8,7 +8,7 @@
 <div class="bar">
   <!-- no-drag: sulle zone drag il doppio click massimizzerebbe la finestra -->
   <img src="./icon.png" alt="" ondblclick={() => (big = true)} />
-  <span>Cele Work</span>
+  <span>Cele Dashboard</span>
 </div>
 
 {#if big}

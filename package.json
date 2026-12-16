@@ -38,7 +38,7 @@
   },
   "build": {
     "appId": "it.celedev97.cele-work",
-    "productName": "Cele Work",
+    "productName": "Cele Dashboard",
     "copyright": "Celeste Capece",
     "directories": {
       "buildResources": "build",
@@ -62,8 +62,8 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "cele-work-${version}-windows-x64-setup.${ext}",
-      "shortcutName": "Cele Work",
+      "artifactName": "cele-dashboard-${version}-windows-x64-setup.${ext}",
+      "shortcutName": "Cele Dashboard",
       "deleteAppDataOnUninstall": false
     },
     "mac": {
@@ -78,7 +78,7 @@
       ],
       "icon": "build/icon.png",
       "category": "public.app-category.productivity",
-      "artifactName": "cele-work-${version}-mac-${arch}.${ext}"
+      "artifactName": "cele-dashboard-${version}-mac-${arch}.${ext}"
     },
     "linux": {
       "target": [
@@ -91,7 +91,7 @@
       ],
       "icon": "build/icon.png",
       "category": "Utility",
-      "artifactName": "cele-work-${version}-linux-x64.${ext}"
+      "artifactName": "cele-dashboard-${version}-linux-x64.${ext}"
     }
   }
 }

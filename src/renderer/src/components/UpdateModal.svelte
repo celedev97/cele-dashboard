@@ -6,7 +6,7 @@
 
 {#if update.dialog && info?.available}
   <Modal title="Aggiornamento disponibile" onclose={() => { if (!update.installing) update.dialog = false }}>
-    <p class="v">Cele Work <b>{info.latest}</b> <span class="muted">(installata: {info.current})</span></p>
+    <p class="v">Cele Dashboard <b>{info.latest}</b> <span class="muted">(installata: {info.current})</span></p>
     {#if info.notes}<pre class="notes">{info.notes}</pre>{/if}
     {#if update.error}<p class="err">{update.error}</p>{/if}
     {#if update.installing}
