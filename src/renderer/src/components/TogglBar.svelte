@@ -2,8 +2,9 @@
   import type { TogglEntry, TogglUpdateInput } from '@shared/types'
   import { togglView, togglMetaView, togglAccount, refreshTogglAll } from '../lib/store.svelte'
   import { views } from '../lib/views.svelte'
+  import { layout } from '../lib/layout.svelte'
   import { hms, entryLabel, readableOn, durShort } from '../lib/format'
-  import { workdayStatus, coverage, blocks, gaps, layoutColumns, windowBounds, viewBounds, TARGET_SECONDS } from '../lib/workday'
+  import { workdayStatus, coverage, blocks, gaps, layoutColumns, windowBounds, viewBounds, parseWorkday } from '../lib/workday'
   import EntryEditModal from './EntryEditModal.svelte'
   import TogglStats from './TogglStats.svelte'
 
@@ -18,7 +19,14 @@
   const ZOOMS = [80, 110, 140, 180]
   const MOVE_THRESHOLD_PX = 3
 
-  let zoomIdx = $state(Math.min(ZOOMS.length - 1, Math.max(0, Number(localStorage.getItem('toggl.zoom2') ?? 1) || 0)))
+  // zoom predefinito della card ('last' = ricorda l'ultimo usato); i pulsanti +/- restano
+  const zoomCfg = $derived(layout.config<string>(cardId, 'zoom') || 'last')
+  const savedZoom = (): number => Math.min(ZOOMS.length - 1, Math.max(0, Number(localStorage.getItem('toggl.zoom2') ?? 1) || 0))
+  let zoomIdx = $state(savedZoom())
+  $effect(() => {
+    const i = ZOOMS.indexOf(Number(zoomCfg))
+    zoomIdx = i >= 0 ? i : savedZoom()
+  })
   const pxPerHour = $derived(ZOOMS[zoomIdx])
   function zoom(d: number): void {
     zoomIdx = Math.min(ZOOMS.length - 1, Math.max(0, zoomIdx + d))
@@ -26,7 +34,17 @@
   }
 
   let now = $state(new Date())
-  let expanded = $state(localStorage.getItem('toggl.expanded') === '1')
+  // impostazioni della card: modo (collassabile / sempre verticale / sempre barra) e recap a destra
+  const mode = $derived(layout.config<string>(cardId, 'mode') || 'toggle')
+  const showStats = $derived(layout.config<string>(cardId, 'stats') !== 'none')
+  const shown = (k: string): boolean => layout.config<string>(cardId, k) !== 'hide'
+  const sections = $derived({ day: shown('statDay'), project: shown('statProject'), story: shown('statStory'), gaps: shown('statGaps') })
+  const anyStats = $derived(showStats && (sections.day || sections.project || sections.story || sections.gaps))
+  // giornata da togglare: finestra oraria e ore target configurabili
+  const wd = $derived(parseWorkday(layout.config(cardId, 'startHour'), layout.config(cardId, 'endHour'), layout.config(cardId, 'targetHours')))
+  const canToggle = $derived(mode === 'toggle')
+  let expandedPref = $state(localStorage.getItem('toggl.expanded') === '1')
+  const expanded = $derived(mode === 'expanded' ? true : mode === 'compact' ? false : expandedPref)
   let actionError = $state('')
   let dropActive = $state(false)
   let editing = $state<TogglEntry | null>(null)
@@ -42,8 +60,9 @@
     return () => { clearInterval(refresh); clearInterval(tick) }
   })
   function toggle(): void {
-    expanded = !expanded
-    localStorage.setItem('toggl.expanded', expanded ? '1' : '0')
+    if (!canToggle) return
+    expandedPref = !expandedPref
+    localStorage.setItem('toggl.expanded', expandedPref ? '1' : '0')
   }
 
   const entries = $derived(
@@ -52,20 +71,20 @@
       return o ? { ...e, startMs: o.startMs, stopMs: o.stopMs, seconds: o.stopMs ? Math.round((o.stopMs - o.startMs) / 1000) : e.seconds } : e
     })
   )
-  const cov = $derived(coverage(entries, now))
+  const cov = $derived(coverage(entries, now, wd))
   const tracked = $derived(cov.coveredSeconds)
-  const w = $derived(workdayStatus(cov, now))
+  const w = $derived(workdayStatus(cov, now, wd))
   // intervallo mostrato: 8-14, piu' ampio se ci sono entry fuori finestra
-  const vb = $derived(viewBounds(entries, now))
+  const vb = $derived(viewBounds(entries, now, wd))
   const hours = $derived(Array.from({ length: Math.round((vb.end - vb.start) / 3600_000) }, (_, i) => new Date(vb.start).getHours() + i))
   const bl = $derived(blocks(entries, now, vb))
-  const gp = $derived(gaps(entries, now))
+  const gp = $derived(gaps(entries, now, wd))
   const cols = $derived(layoutColumns(bl))
   const gapList = $derived.by(() => {
-    const b = windowBounds(now)
+    const b = windowBounds(now, wd)
     return gp.map((g) => ({ startMs: b.start + g.from * (b.end - b.start), endMs: b.start + g.to * (b.end - b.start), minutes: g.minutes }))
   })
-  // i buchi sono calcolati sulla finestra 8-14; per il disegno li riporto sull'intervallo mostrato
+  // i buchi sono calcolati sulla finestra di lavoro; per il disegno li riporto sull'intervallo mostrato
   const vgaps = $derived(gapList.map((g) => ({ from: (g.startMs - vb.start) / (vb.end - vb.start), to: (g.endMs - vb.start) / (vb.end - vb.start), minutes: g.minutes })))
   const nowFrac = $derived(Math.min(1, Math.max(0, (now.getTime() - vb.start) / (vb.end - vb.start))))
   const running = $derived(entries.find((e) => e.running) ?? null)
@@ -212,7 +231,7 @@
       minutes = Math.max(5, Math.min(minutes, Math.floor((gap.endMs - gap.startMs) / 60_000 / 5) * 5)) // non sborda il buco
     } else {
       const done = entries.filter((x) => !x.running && x.stopMs != null)
-      startMs = running ? snap(now.getTime()) : done.length ? Math.max(...done.map((x) => x.stopMs as number)) : windowBounds(now).start
+      startMs = running ? snap(now.getTime()) : done.length ? Math.max(...done.map((x) => x.stopMs as number)) : windowBounds(now, wd).start
     }
     jiraPrefix = m[1]
     editing = newDraft(startMs, `${j.key} ${j.summary}`, views.settings?.toggl.projectByJiraKey[m[1]] ?? null, minutes)
@@ -230,11 +249,11 @@
 <section class="bar" class:drop={dropActive} aria-label="Toggl oggi" ondragover={over} ondragleave={() => (dropActive = false)} ondrop={drop}>
   <!-- tutta la riga e' un accordion; i pulsanti interni (aggiorna, zoom, freccia) restano indipendenti -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="top" role="button" tabindex="0" aria-expanded={expanded}
+  <div class="top" class:static={!canToggle} role={canToggle ? 'button' : undefined} tabindex={canToggle ? 0 : undefined} aria-expanded={canToggle ? expanded : undefined}
     onclick={(e) => { if (!(e.target as HTMLElement).closest('button')) toggle() }}
     onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); toggle() } }}>
     <div class="sum">
-      <b class="big">{hms(tracked)}</b><span class="m">&nbsp;su {hms(TARGET_SECONDS)}</span>
+      <b class="big">{hms(tracked)}</b><span class="m">&nbsp;su {hms(wd.targetSeconds)}</span>
       {#if cov.overlapSeconds >= 60}<span class="late" title="Entry sovrapposte: il tempo in comune conta una volta sola">&nbsp;· {hms(cov.overlapSeconds)} sovrapposte</span>{/if}
       {#if s.data}
         {#if w.finished}<span class="ok">&nbsp;· giornata completa</span>
@@ -252,7 +271,7 @@
         <button class="icon" onclick={() => zoom(-1)} disabled={zoomIdx === 0} title="Zoom indietro" aria-label="Zoom indietro">-</button>
         <button class="icon" onclick={() => zoom(1)} disabled={zoomIdx === ZOOMS.length - 1} title="Zoom avanti" aria-label="Zoom avanti">+</button>
       {/if}
-      <button class="icon" onclick={toggle} title={expanded ? 'Comprimi' : 'Espandi in verticale (qui puoi spostare e ridimensionare)'} aria-label="Espandi o comprimi Toggl">{expanded ? '▴' : '▾'}</button>
+      {#if canToggle}<button class="icon" onclick={toggle} title={expanded ? 'Comprimi' : 'Espandi in verticale (qui puoi spostare e ridimensionare)'} aria-label="Espandi o comprimi Toggl">{expanded ? '▴' : '▾'}</button>{/if}
     </div>
   </div>
   {#if actionError}<p class="actionerr">{actionError} <button class="link" onclick={() => (actionError = '')}>chiudi</button></p>{/if}
@@ -271,7 +290,7 @@
     </div>
   </div></div>
   <div class="acc" class:open={expanded} inert={!expanded}><div class="in">
-    <div class="exp">
+    <div class="exp" class:nostats={!anyStats}>
     <div class="left">
     <div class="v" style="height:{hours.length * pxPerHour}px">
       {#each hours as hr, i}
@@ -307,7 +326,7 @@
       </div>
     </div>
     </div>
-    <TogglStats {entries} {now} {tracked} {cov} status={w} {gapList} projects={meta.data?.projects ?? []} />
+    {#if anyStats}<TogglStats {wd} {sections} {entries} {now} {tracked} {cov} status={w} {gapList} projects={meta.data?.projects ?? []} />{/if}
     </div>
   </div></div>
 </section>
@@ -320,6 +339,7 @@
   .bar { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
   .bar.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; cursor: pointer; user-select: none; border-radius: 8px; }
+  .top.static { cursor: default; }
   .top:focus-visible { outline: 1px solid var(--accent); outline-offset: 4px; }
   .big { font-size: 20px; font-weight: 600; }
   .m { color: var(--muted); }
@@ -345,6 +365,7 @@
   .now { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: .85; pointer-events: none; }
   .ticks { display: grid; grid-template-columns: repeat(6, 1fr); color: var(--muted); font-size: 11px; margin-top: 3px; }
   .exp { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; margin-top: 10px; align-items: start; }
+  .exp.nostats { grid-template-columns: minmax(0, 1fr); }
   @media (max-width: 1000px) { .exp { grid-template-columns: 1fr; } }
   .v { position: relative; }
   .hl { position: absolute; left: 0; right: 0; border-top: 1px solid var(--border); height: 0; }

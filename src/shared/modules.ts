@@ -141,7 +141,20 @@ export const MODULES: ModuleManifest[] = [
     icon: '⏱',
     description: 'Il token e\' in Toggl Track > Profile settings > API Token.',
     fields: [{ key: 'token', label: 'Token API', secret: true, env: 'TOGGL_API_TOKEN' }],
-    cards: [{ type: 'toggl.timeline', name: 'Timeline Toggl', description: 'La giornata: entry, buchi, 6 ore tra le 8 e le 14. Ci trascini le storie Jira.', wide: true, configFields: [TITLE, { ...ACCOUNTS, single: true, hint: 'Toggl usa un solo account per card.' }] }]
+    cards: [{ type: 'toggl.timeline', name: 'Timeline Toggl', description: 'La giornata: entry, buchi, ore da togglare nella finestra scelta (default 6 ore tra le 8 e le 14). Ci trascini le storie Jira.', wide: true, configFields: [
+      TITLE,
+      { ...ACCOUNTS, single: true, hint: 'Toggl usa un solo account per card.' },
+      { key: 'mode', label: 'Layout', kind: 'select', options: [{ value: 'toggle', label: 'Barra che si espande (clic sulla riga)' }, { value: 'expanded', label: 'Sempre vista verticale' }, { value: 'compact', label: 'Sempre barra compatta' }] },
+      { key: 'stats', label: 'Recap a destra', kind: 'select', options: [{ value: 'all', label: 'Mostra' }, { value: 'none', label: 'Nascondi tutto' }], hint: 'Nascondendolo la vista verticale resta stretta: comoda per metterla di lato ad altre card.' },
+      { key: 'statDay', label: 'Recap: scheda Giornata', kind: 'select', options: [{ value: 'show', label: 'Mostra' }, { value: 'hide', label: 'Nascondi' }] },
+      { key: 'statProject', label: 'Recap: scheda Per progetto', kind: 'select', options: [{ value: 'show', label: 'Mostra' }, { value: 'hide', label: 'Nascondi' }] },
+      { key: 'statStory', label: 'Recap: scheda Per storia', kind: 'select', options: [{ value: 'show', label: 'Mostra' }, { value: 'hide', label: 'Nascondi' }] },
+      { key: 'statGaps', label: 'Recap: scheda Buchi non togglati', kind: 'select', options: [{ value: 'show', label: 'Mostra' }, { value: 'hide', label: 'Nascondi' }] },
+      { key: 'zoom', label: 'Zoom vista verticale', kind: 'select', options: [{ value: 'last', label: 'Ricorda l\'ultimo usato' }, { value: '80', label: 'Compatto (80 px/ora)' }, { value: '110', label: 'Normale (110 px/ora)' }, { value: '140', label: 'Largo (140 px/ora)' }, { value: '180', label: 'Molto largo (180 px/ora)' }] },
+      { key: 'startHour', label: 'Inizio giornata (ora)', kind: 'text', placeholder: '8', hint: 'Ora intera 0-22. Vuoto = 8.' },
+      { key: 'endHour', label: 'Fine giornata (ora)', kind: 'text', placeholder: '14', hint: 'Ora intera dopo l\'inizio, fino a 24. Vuoto = 14.' },
+      { key: 'targetHours', label: 'Ore da togglare', kind: 'text', placeholder: '6', hint: 'Anche decimali (es. 7.5). Vuoto = 6.' }
+    ] }]
   }
 ]
 

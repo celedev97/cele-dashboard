@@ -1,9 +1,25 @@
 import type { TogglEntry } from '@shared/types'
 
-// Giornata da togglare: TARGET_SECONDS nella finestra START_HOUR-END_HOUR.
-export const START_HOUR = 8
-export const END_HOUR = 14
-export const TARGET_SECONDS = 6 * 3600
+/** Giornata da togglare: targetSeconds nella finestra startHour-endHour (default 6 ore tra le 8 e le 14). */
+export interface WorkdayCfg {
+  startHour: number
+  endHour: number
+  targetSeconds: number
+}
+export const DEFAULT_WORKDAY: WorkdayCfg = { startHour: 8, endHour: 14, targetSeconds: 6 * 3600 }
+
+/** Legge i valori (testo libero, anche con la virgola) dalla config della card; valori non validi = default. */
+export function parseWorkday(startRaw?: unknown, endRaw?: unknown, targetRaw?: unknown): WorkdayCfg {
+  const num = (v: unknown): number => (typeof v === 'string' || typeof v === 'number' ? Number(String(v).trim().replace(',', '.')) : NaN)
+  const d = DEFAULT_WORKDAY
+  const s = num(startRaw)
+  const e = num(endRaw)
+  const t = num(targetRaw)
+  const startHour = Number.isInteger(s) && s >= 0 && s <= 22 ? s : d.startHour
+  const endHour = Number.isInteger(e) && e > startHour && e <= 24 ? e : startHour < d.endHour ? d.endHour : Math.min(24, startHour + 1)
+  const targetSeconds = Number.isFinite(t) && t > 0 && t <= 24 ? Math.round(t * 3600) : d.targetSeconds
+  return { startHour, endHour, targetSeconds }
+}
 const MIN_GAP_MS = 5 * 60_000
 
 export interface WorkdayStatus {
@@ -13,11 +29,11 @@ export interface WorkdayStatus {
   finished: boolean
 }
 
-export function windowBounds(now: Date): { start: number; end: number } {
+export function windowBounds(now: Date, wd: WorkdayCfg = DEFAULT_WORKDAY): { start: number; end: number } {
   const s = new Date(now)
-  s.setHours(START_HOUR, 0, 0, 0)
+  s.setHours(wd.startHour, 0, 0, 0)
   const e = new Date(now)
-  e.setHours(END_HOUR, 0, 0, 0)
+  e.setHours(wd.endHour, 0, 0, 0)
   return { start: s.getTime(), end: e.getTime() }
 }
 
@@ -52,8 +68,8 @@ function unionMs(intervals: [number, number][]): number {
   return total
 }
 
-export function coverage(entries: TogglEntry[], now: Date): Coverage {
-  const { start, end } = windowBounds(now)
+export function coverage(entries: TogglEntry[], now: Date, wd: WorkdayCfg = DEFAULT_WORKDAY): Coverage {
+  const { start, end } = windowBounds(now, wd)
   const nowMs = now.getTime()
   const all: [number, number][] = entries.map((e) => [e.startMs, e.stopMs ?? nowMs])
   const inside = all.map(([s, e]) => [Math.max(s, start), Math.min(e, end)] as [number, number]).filter(([s, e]) => e > s)
@@ -69,16 +85,16 @@ export function coverage(entries: TogglEntry[], now: Date): Coverage {
   }
 }
 
-export function workdayStatus(cov: Coverage, now: Date): WorkdayStatus {
-  const { start, end } = windowBounds(now)
+export function workdayStatus(cov: Coverage, now: Date, wd: WorkdayCfg = DEFAULT_WORKDAY): WorkdayStatus {
+  const { start, end } = windowBounds(now, wd)
   const windowMs = end - start
   const elapsed = Math.min(Math.max(now.getTime() - start, 0), windowMs)
-  const expectedSeconds = (elapsed / windowMs) * TARGET_SECONDS
+  const expectedSeconds = (elapsed / windowMs) * wd.targetSeconds
   return {
     expectedSeconds,
     behindSeconds: Math.max(0, expectedSeconds - cov.coveredUntilNowSeconds),
-    remainingSeconds: Math.max(0, TARGET_SECONDS - cov.coveredSeconds),
-    finished: cov.coveredSeconds >= TARGET_SECONDS
+    remainingSeconds: Math.max(0, wd.targetSeconds - cov.coveredSeconds),
+    finished: cov.coveredSeconds >= wd.targetSeconds
   }
 }
 
@@ -93,8 +109,8 @@ export interface Block {
  * Intervallo mostrato dalla timeline: la finestra 8-14, allargata a ore intere se ci sono entry fuori
  * (cosi' una entry messa prima delle 8 o dopo le 14 resta visibile e si puo' spostare). Mai oltre la giornata.
  */
-export function viewBounds(entries: TogglEntry[], now: Date): { start: number; end: number } {
-  const w = windowBounds(now)
+export function viewBounds(entries: TogglEntry[], now: Date, wd: WorkdayCfg = DEFAULT_WORKDAY): { start: number; end: number } {
+  const w = windowBounds(now, wd)
   const day0 = new Date(now)
   day0.setHours(0, 0, 0, 0)
   const H = 3600_000
@@ -121,11 +137,11 @@ export function blocks(entries: TogglEntry[], now: Date, bounds: { start: number
 }
 
 /** Buchi non togglati tra l'inizio finestra e adesso (almeno 5 minuti). */
-export function gaps(entries: TogglEntry[], now: Date): { from: number; to: number; minutes: number }[] {
-  const { start, end } = windowBounds(now)
+export function gaps(entries: TogglEntry[], now: Date, wd: WorkdayCfg = DEFAULT_WORKDAY): { from: number; to: number; minutes: number }[] {
+  const { start, end } = windowBounds(now, wd)
   const w = end - start
   const limit = Math.min(now.getTime(), end)
-  const covered = blocks(entries, now)
+  const covered = blocks(entries, now, { start, end })
     .map((b) => [start + b.from * w, start + b.to * w] as [number, number])
     .sort((a, b) => a[0] - b[0])
   const out: { from: number; to: number; minutes: number }[] = []

@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { TogglEntry, TogglProject } from '@shared/types'
   import { hms, durShort } from '../lib/format'
-  import { groupSeconds, windowBounds, TARGET_SECONDS, type WorkdayStatus, type Coverage } from '../lib/workday'
+  import { groupSeconds, windowBounds, type WorkdayCfg, type WorkdayStatus, type Coverage } from '../lib/workday'
 
-  let { entries, now, tracked, cov, status, gapList, projects }: {
+  let { entries, now, tracked, cov, status, gapList, projects, wd, sections }: {
     entries: TogglEntry[]
     now: Date
     tracked: number
@@ -11,7 +11,10 @@
     status: WorkdayStatus
     gapList: { startMs: number; endMs: number; minutes: number }[]
     projects: TogglProject[]
+    wd: WorkdayCfg
+    sections: { day: boolean; project: boolean; story: boolean; gaps: boolean }
   } = $props()
+  const range = $derived(`${wd.startHour}-${wd.endHour}`)
 
   const clock = (ms: number): string => new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
   const byProject = $derived(groupSeconds(entries, now, (e) => (e.projectId ? String(e.projectId) : '')))
@@ -20,46 +23,46 @@
     const p = projects.find((x) => String(x.id) === key)
     return p ? { name: p.name, color: p.color } : { name: key ? `Progetto ${key}` : 'Senza progetto', color: '#6b7385' }
   }
-  const closing = $derived(new Date(Math.max(now.getTime(), windowBounds(now).start) + status.remainingSeconds * 1000))
+  const closing = $derived(new Date(Math.max(now.getTime(), windowBounds(now, wd).start) + status.remainingSeconds * 1000))
   const total = $derived(Math.max(tracked, 1))
 </script>
 
 <div class="stats">
-  <div class="card">
+  {#if sections.day}<div class="card">
     <h3>Giornata</h3>
     <dl>
-      <dt>Coperto 8-14</dt><dd>{hms(tracked)} / {hms(TARGET_SECONDS)}</dd>
+      <dt>Coperto {range}</dt><dd>{hms(tracked)} / {hms(wd.targetSeconds)}</dd>
       <dt>Atteso adesso</dt><dd>{hms(status.expectedSeconds)}</dd>
       <dt>Ritardo</dt><dd class:late={status.behindSeconds > 0}>{status.behindSeconds > 0 ? hms(status.behindSeconds) : 'nessuno'}</dd>
       <dt>Mancanti</dt><dd>{status.finished ? 'completa' : hms(status.remainingSeconds)}</dd>
       <dt>Chiusura stimata</dt><dd>{status.finished ? '-' : clock(closing.getTime())}</dd>
       {#if cov.overlapSeconds >= 60}<dt>Sovrapposte</dt><dd class="late" title="Tempo togglato due volte nello stesso orario: non conta">{hms(cov.overlapSeconds)}</dd>{/if}
-      {#if cov.outsideSeconds >= 60}<dt>Fuori 8-14</dt><dd title="Non conta per il target">{hms(cov.outsideSeconds)}</dd>{/if}
+      {#if cov.outsideSeconds >= 60}<dt>Fuori {range}</dt><dd title="Non conta per il target">{hms(cov.outsideSeconds)}</dd>{/if}
     </dl>
-  </div>
+  </div>{/if}
 
-  <div class="card">
+  {#if sections.project}<div class="card">
     <h3>Per progetto</h3>
     {#each byProject as g (g.key)}
       {@const p = projectOf(g.key)}
       <div class="row"><span class="dot" style="background:{p.color}"></span><span class="name">{p.name}</span><span class="v">{durShort(g.seconds)}</span></div>
       <div class="bar"><div style="width:{Math.min(100, (g.seconds / total) * 100)}%;background:{p.color}"></div></div>
     {:else}<p class="empty">Niente ancora</p>{/each}
-  </div>
+  </div>{/if}
 
-  <div class="card">
+  {#if sections.story}<div class="card">
     <h3>Per storia</h3>
     {#each byStory as g (g.key)}
       <div class="row"><span class="name">{g.key}</span><span class="v">{durShort(g.seconds)}</span></div>
     {:else}<p class="empty">Nessuna storia</p>{/each}
-  </div>
+  </div>{/if}
 
-  <div class="card">
+  {#if sections.gaps}<div class="card">
     <h3>Buchi non togglati</h3>
     {#each gapList as g (g.startMs)}
       <div class="row"><span class="name">{clock(g.startMs)} - {clock(g.endMs)}</span><span class="v late">{durShort(g.minutes * 60)}</span></div>
     {:else}<p class="empty">Nessun buco</p>{/each}
-  </div>
+  </div>{/if}
 </div>
 
 <style>
