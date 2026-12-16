@@ -156,6 +156,8 @@ export interface TrelloCard {
   listId: string
   /** posizione della lista nella board, per ordinare i gruppi */
   listPos: number
+  /** posizione della card nella lista */
+  pos: number
   labels: TrelloLabel[]
   /** username Trello dei membri assegnati */
   members: string[]
@@ -198,6 +200,8 @@ export interface TrelloCardUpdate {
   desc?: string
   idList?: string
   idBoard?: string
+  /** posizione nella lista `idList`; assente = in fondo */
+  pos?: number
   due?: string | null
   dueComplete?: boolean
   idLabels?: string[]

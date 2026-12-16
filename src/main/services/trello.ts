@@ -34,7 +34,7 @@ export async function fetchTrello(account: string): Promise<TrelloData> {
         labels: 'all',
         label_fields: 'name,color',
         cards: 'open',
-        card_fields: 'name,desc,idList,idMembers,labels,due,dueComplete,shortUrl,dateLastActivity,badges',
+        card_fields: 'name,desc,pos,idList,idMembers,labels,due,dueComplete,shortUrl,dateLastActivity,badges',
         members: 'all',
         member_fields: 'username,fullName'
       })
@@ -69,6 +69,7 @@ export async function fetchTrello(account: string): Promise<TrelloData> {
         list: list.name,
         listId: c.idList,
         listPos: list.pos,
+        pos: Number(c.pos) || 0,
         labels: (c.labels ?? []).map((l: any) => ({ id: l.id, name: l.name || '', color: l.color || '' })),
         members: ms.map((m) => m.username),
         memberNames: ms.map((m) => m.fullName),
@@ -105,7 +106,7 @@ export async function updateTrelloCard(account: string, u: TrelloCardUpdate): Pr
   if (u.idBoard) body.idBoard = id(u.idBoard, 'board')
   if (u.idList) {
     body.idList = id(u.idList, 'lista')
-    body.pos = 'bottom'
+    body.pos = typeof u.pos === 'number' && Number.isFinite(u.pos) && u.pos > 0 ? u.pos : 'bottom'
   }
   if (u.due !== undefined) body.due = u.due
   if (typeof u.dueComplete === 'boolean') body.dueComplete = u.dueComplete

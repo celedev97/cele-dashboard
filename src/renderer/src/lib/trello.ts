@@ -51,7 +51,20 @@ export interface TrelloGroup {
   cards: TrelloCard[]
 }
 
-/** Dentro ogni gruppo: prima chi scade prima, poi le card senza scadenza. */
+/**
+ * `pos` Trello per rilasciare la card `moving` sopra/sotto `target` (senza target: in fondo).
+ * `all` sono tutte le card, non solo quelle visibili: i vicini vanno cercati nella lista completa.
+ */
+export function trelloDropPos(all: TrelloCard[], listId: string, moving: string, target: string | null, after: boolean): number {
+  const list = all.filter((c) => c.listId === listId && c.id !== moving).sort((a, b) => a.pos - b.pos)
+  const t = list.findIndex((c) => c.id === target)
+  const i = t < 0 ? list.length : t + (after ? 1 : 0)
+  const prev = list[i - 1]?.pos ?? 0
+  const next = list[i]?.pos
+  return next === undefined ? prev + 65536 : (prev + next) / 2
+}
+
+/** Raggruppando per lista l'ordine e' quello di Trello; altrimenti prima chi scade prima, poi le card senza scadenza. */
 export function trelloGroups(cards: TrelloCard[], by: string, empty: TrelloBoard | null, keepList: (name: string) => boolean): TrelloGroup[] {
   const byDue = (a: TrelloCard, b: TrelloCard): number => (a.due ? Date.parse(a.due) : Infinity) - (b.due ? Date.parse(b.due) : Infinity) || a.name.localeCompare(b.name)
   if (by === 'none') return [{ key: 'all', title: '', boardId: '', listId: null, cards: [...cards].sort(byDue) }]
@@ -70,5 +83,5 @@ export function trelloGroups(cards: TrelloCard[], by: string, empty: TrelloBoard
   }
   return [...map.values()]
     .sort((a, b) => (by === 'board' ? a.title.localeCompare(b.title) : a.board.localeCompare(b.board) || a.pos - b.pos))
-    .map((g) => ({ key: g.key, title: g.title, boardId: g.boardId, listId: g.listId, cards: g.cards.sort(byDue) }))
+    .map((g) => ({ key: g.key, title: g.title, boardId: g.boardId, listId: g.listId, cards: g.cards.sort(by === 'list' ? (a, b) => a.pos - b.pos : byDue) }))
 }

@@ -2,7 +2,7 @@
   import { trelloView } from '../lib/store.svelte'
   import { accounts, cardAccounts } from '../lib/accounts.svelte'
   import { layout } from '../lib/layout.svelte'
-  import { trelloFilter, trelloGroups, type TrelloGroup } from '../lib/trello'
+  import { trelloDropPos, trelloFilter, trelloGroups, type TrelloGroup } from '../lib/trello'
   import type { TrelloCard } from '@shared/types'
   import Panel from './Panel.svelte'
   import ClaudeButton from './ClaudeButton.svelte'
@@ -88,22 +88,65 @@
   let openId = $state<string | null>(null)
   let error = $state<string | null>(null)
 
-  // spostamento con drag&drop tra le colonne (in fondo alla lista di destinazione)
+  // spostamento con drag&drop, tra le colonne e dentro la colonna, nella posizione indicata dalla linea
   let dragId = $state<string | null>(null)
   let over = $state('')
+  let mark = $state<{ id: string; after: boolean } | null>(null)
+  // gli slot compaiono un attimo dopo il dragstart: cambiare il DOM durante l'evento puo' annullare il trascinamento
+  let slotsOn = $state(false)
+  // quante card nascoste dai filtri stanno tra `c` e la visibile successiva: se ce ne sono, "sotto c" e "sopra la successiva" sono due posti diversi
+  function hiddenAfter(g: TrelloGroup, c: TrelloCard): { n: number; next: TrelloCard } | null {
+    if (!slotsOn || !g.listId || c.id === dragId) return null
+    const shown = g.cards.filter((x) => x.id !== dragId)
+    const next = shown[shown.indexOf(c) + 1]
+    if (!next) return null
+    const n = (s.data?.cards ?? []).filter((x) => x.listId === g.listId && x.id !== dragId && x.pos > c.pos && x.pos < next.pos).length
+    return n ? { n, next } : null
+  }
+  // dove si inserisce: lo slot sotto il puntatore, oppure meta' alta di una card = sopra, meta' bassa = sotto
+  function markAt(e: DragEvent, g: TrelloGroup): { id: string; after: boolean } | null {
+    const slot = (e.target as Element).closest<HTMLElement>('.slot')
+    if (slot) return { id: slot.dataset.id!, after: slot.dataset.after === 'true' }
+    const tiles = (e.currentTarget as HTMLElement).querySelectorAll('.tile')
+    for (const [i, el] of tiles.entries()) {
+      const r = el.getBoundingClientRect()
+      if (e.clientY < r.top + r.height / 2) return { id: g.cards[i].id, after: false }
+      if (e.clientY <= r.bottom) return { id: g.cards[i].id, after: true }
+    }
+    const last = g.cards.at(-1)
+    return last ? { id: last.id, after: true } : null
+  }
+  function dragOver(e: DragEvent, g: TrelloGroup): void {
+    if (!dragId || !g.listId) return
+    e.preventDefault()
+    over = g.key
+    mark = markAt(e, g)
+  }
   async function drop(e: DragEvent, g: TrelloGroup): Promise<void> {
     e.preventDefault()
     const id = dragId
+    const at = markAt(e, g)
     dragId = null
+    slotsOn = false
     over = ''
+    mark = null
     const card = s.data?.cards.find((c) => c.id === id)
-    if (!card || !g.listId || card.listId === g.listId) return
+    if (!card || !g.listId || at?.id === card.id) return
+    if (card.listId === g.listId) {
+      // rilasciata dov'era gia' (contando anche le card nascoste)
+      if (!at) return
+      const full = (s.data?.cards ?? []).filter((c) => c.listId === g.listId).sort((a, b) => a.pos - b.pos).map((c) => c.id)
+      const from = full.indexOf(card.id)
+      const to = full.indexOf(at.id) + (at.after ? 1 : 0)
+      if (to === from || to === from + 1) return
+    }
+    const pos = trelloDropPos(s.data?.cards ?? [], g.listId, card.id, at?.id ?? null, at?.after ?? true)
     const board = s.data?.boards.find((b) => b.id === g.boardId)
     const list = board?.lists.find((l) => l.id === g.listId)
     if (!board || !list) return
     const crossBoard = board.id !== card.boardId
-    s.update((d) => ({ ...d, cards: d.cards.map((c) => (c.id === card.id ? { ...c, listId: list.id, list: list.name, listPos: list.pos, boardId: board.id, board: board.name } : c)) }))
-    const res = await window.api.trelloUpdateCard(card.account ?? 'default', { id: card.id, idList: list.id, ...(crossBoard ? { idBoard: board.id } : {}) })
+    s.update((d) => ({ ...d, cards: d.cards.map((c) => (c.id === card.id ? { ...c, pos, listId: list.id, list: list.name, listPos: list.pos, boardId: board.id, board: board.name } : c)) }))
+    const res = await window.api.trelloUpdateCard(card.account ?? 'default', { id: card.id, idList: list.id, pos, ...(crossBoard ? { idBoard: board.id } : {}) })
     error = res.ok ? null : res.error
     if (!res.ok || crossBoard) await s.refresh()
   }
@@ -147,16 +190,17 @@
     <div class="board">
       {#each groups as g (g.key)}
         <div class="col" class:hot={over === g.key} role="presentation"
-          ondragover={(e) => { if (dragId && g.listId) { e.preventDefault(); over = g.key } }}
-          ondragleave={() => { if (over === g.key) over = '' }}
+          ondragover={(e) => dragOver(e, g)}
+          ondragleave={(e) => { if (over === g.key && !e.currentTarget.contains(e.relatedTarget as Node | null)) { over = ''; mark = null } }}
           ondrop={(e) => drop(e, g)}>
           <div class="chead">{g.title || 'Card'} <b>{g.cards.length}</b></div>
           <div class="tiles">
             {#each g.cards as c (c.id)}
               {@const due = dueInfo(c.due, c.dueComplete)}
               <div class="tile" role="presentation" draggable="true" class:drag={dragId === c.id}
-                ondragstart={(e) => { dragId = c.id; e.dataTransfer?.setData('application/x-trello-card', c.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move' }}
-                ondragend={() => { dragId = null; over = '' }}>
+                class:above={mark?.id === c.id && !mark.after && dragId !== c.id} class:below={mark?.id === c.id && mark.after && dragId !== c.id}
+                ondragstart={(e) => { dragId = c.id; setTimeout(() => (slotsOn = dragId !== null), 0); e.dataTransfer?.setData('application/x-trello-card', c.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move' }}
+                ondragend={() => { dragId = null; slotsOn = false; over = ''; mark = null }}>
                 {@render labelsOf(c)}
                 <div class="trow">
                   <button class="link title" onclick={() => (openId = c.id)}>{c.name}</button>
@@ -171,6 +215,13 @@
                   </div>
                 {/if}
               </div>
+              {@const gap = hiddenAfter(g, c)}
+              {#if gap}
+                {@const hid = gap.n === 1 ? '1 nascosta' : `${gap.n} nascoste`}
+                <div class="slot" data-id={c.id} data-after="true" class:on={mark?.id === c.id && mark.after}>subito sotto quella sopra</div>
+                <div class="hid">{hid}</div>
+                <div class="slot" data-id={gap.next.id} data-after="false" class:on={mark?.id === gap.next.id && !mark.after}>subito sopra quella sotto</div>
+              {/if}
             {/each}
           </div>
           {#if g.listId}
@@ -244,6 +295,11 @@
   .tiles { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 8px; }
   .tile { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; gap: 5px; cursor: grab; }
   .tile.drag { opacity: .4; }
+  .slot { border: 1px dashed var(--border); border-radius: 6px; padding: 5px; text-align: center; font-size: 11px; color: var(--muted); }
+  .slot.on { border-color: var(--accent); color: var(--accent); background: rgba(110, 168, 254, .15); }
+  .hid { font-size: 10px; text-align: center; color: var(--muted); opacity: .7; }
+  .tile.above { box-shadow: inset 0 3px 0 var(--accent); }
+  .tile.below { box-shadow: inset 0 -3px 0 var(--accent); }
   .tile .title { font-size: 13px; line-height: 1.3; }
   .trow { display: flex; gap: 4px; align-items: flex-start; justify-content: space-between; }
   .trow .title { flex: 1; min-width: 0; }
