@@ -5,7 +5,7 @@ export function createSection<T>(fetcher: () => Promise<Section<T>>) {
   let data = $state<T | null>(null)
   let error = $state<string | null>(null)
   let loading = $state(false)
-  let updatedAt = 0
+  let updatedAt = $state(0)
 
   async function refresh(): Promise<void> {
     loading = true

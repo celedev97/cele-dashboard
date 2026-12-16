@@ -132,6 +132,11 @@ export const refreshAll = async (): Promise<unknown> => {
   await accounts.load().catch(() => undefined)
   return Promise.all(untrack(usedSections).map((u) => u.s.refresh()))
 }
+/** Momento (ms) dell'ultimo aggiornamento completato di TUTTE le sezioni in uso, Toggl escluso (si rinfresca da solo ogni minuto); 0 = niente ancora. */
+export function lastUpdated(): number {
+  const times = usedSections().filter((u) => u.module !== 'toggl').map((u) => u.s.updatedAt)
+  return times.length && times.every((t) => t > 0) ? Math.min(...times) : 0
+}
 export const anyLoading = (): boolean => [...cache.values()].some((s) => s.loading)
 
 /** Una card appena aggiunta (o un modulo riacceso, o un account nuovo) carica i suoi dati la prima volta. */
