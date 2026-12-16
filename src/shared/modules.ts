@@ -80,7 +80,8 @@ const PR_CHECKS: ConfigField = { key: 'checks', label: 'CI', kind: 'select', opt
 const PR_SEARCH: ConfigField = { key: 'search', label: 'Il titolo contiene', kind: 'text', placeholder: 'MGWD-', hint: 'Senza distinzione di maiuscole.' }
 const PR_AUTHORS: ConfigField = { key: 'authors', label: 'Solo questi autori', kind: 'list', placeholder: 'login', hint: 'Uno per riga. Vuoto = tutti.' }
 const PR_MINE = [TITLE, ACCOUNTS, REPOS, PR_DRAFT, PR_CHECKS, PR_SEARCH]
-const PR_REVIEW = [TITLE, ACCOUNTS, REPOS, PR_AUTHORS, PR_DRAFT, PR_CHECKS, PR_SEARCH]
+const PR_APPROVED: ConfigField = { key: 'approved', label: 'PR gia\' approvate', kind: 'select', options: [{ value: 'all', label: 'Mostra' }, { value: 'hide', label: 'Nascondi (review non necessaria)' }] }
+const PR_REVIEW = [TITLE, ACCOUNTS, REPOS, PR_AUTHORS, PR_APPROVED, PR_DRAFT, PR_CHECKS, PR_SEARCH]
 
 export const MODULES: ModuleManifest[] = [
   {

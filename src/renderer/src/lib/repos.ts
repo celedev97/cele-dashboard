@@ -16,6 +16,7 @@ export interface PrFilters {
   draft: string
   checks: string
   search: string
+  approved?: string
 }
 
 const failing = (p: PullRequest): boolean => p.checks === 'FAILURE' || p.checks === 'ERROR' || p.mergeable === 'CONFLICTING'
@@ -26,6 +27,7 @@ export function prFilter(prs: PullRequest[], f: PrFilters): PullRequest[] {
   const q = f.search.trim().toLowerCase()
   return repoFilter(prs, f.repos).filter((p) => {
     if (authors.length && !authors.includes(p.author.toLowerCase())) return false
+    if (f.approved === 'hide' && p.reviewDecision === 'APPROVED') return false
     if (f.draft === 'hide' && p.isDraft) return false
     if (f.draft === 'only' && !p.isDraft) return false
     if (f.checks === 'failing' && !failing(p)) return false
