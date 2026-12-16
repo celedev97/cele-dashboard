@@ -70,7 +70,7 @@
       <div class="card" class:edit={layout.editing} class:drag={dragging === id}
         class:before={over === `${id}:before`} class:after={over === `${id}:after`} class:left={over === `${id}:left`} class:right={over === `${id}:right`}
         role="presentation" draggable={layout.editing}
-        ondragstart={(e) => { dragging = id; e.dataTransfer?.setData('text/plain', id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; setTimeout(() => (compact = dragging !== null), 0) }}
+        ondragstart={(e) => { if (!layout.editing || e.target !== e.currentTarget) return; dragging = id; e.dataTransfer?.setData('text/plain', id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; setTimeout(() => (compact = dragging !== null), 0) }}
         ondragend={() => { dragging = null; compact = false; over = '' }}
         ondragover={(e) => { const d = cardDest(e, id); onover(e, `${id}:${d.kind}`) }}
         ondrop={(e) => drop(e, cardDest(e, id))}>
