@@ -24,6 +24,15 @@ export interface JiraIssue {
   statusChangedThisWeek: boolean
 }
 
+/** Transizione di stato disponibile per una issue Jira. */
+export interface JiraTransition {
+  id: string
+  name: string
+  /** stato di arrivo */
+  to: string
+  toCategory: string
+}
+
 export interface TogglEntry {
   id: number
   description: string
@@ -236,6 +245,8 @@ export interface DashboardApi {
   /** account per modulo (quelli di GitHub dalla CLI gh) */
   accounts: () => Promise<AccountsInfo>
   jira: (account: string) => Promise<Section<JiraIssue[]>>
+  jiraTransitions: (account: string, key: string) => Promise<Section<JiraTransition[]>>
+  jiraTransition: (account: string, key: string, transitionId: string) => Promise<Section<null>>
   toggl: (account: string) => Promise<Section<TogglToday>>
   prs: (account: string) => Promise<Section<PullRequests>>
   forgejoPrs: (account: string) => Promise<Section<PullRequests>>

@@ -1,4 +1,4 @@
-import type { JiraIssue } from '../../shared/types'
+import type { JiraIssue, JiraTransition } from '../../shared/types'
 import { getCredential, optionalCredential } from '../credentials'
 
 /** Lunedi' di questa settimana (ora locale) come YYYY-MM-DD, per le clausole JQL sullo storico. */
@@ -32,10 +32,41 @@ async function search(ctx: Ctx, jql: string, fields: string[]): Promise<any[]> {
   return out
 }
 
-export async function fetchJiraIssues(account: string): Promise<JiraIssue[]> {
+function ctxFor(account: string): Ctx {
   const base = getCredential('jira', 'baseUrl', account).replace(/\/$/, '')
   const auth = Buffer.from(`${getCredential('jira', 'email', account)}:${getCredential('jira', 'token', account)}`).toString('base64')
-  const ctx: Ctx = { base, headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json', Accept: 'application/json' } }
+  return { base, headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json', Accept: 'application/json' } }
+}
+
+const issueKey = (k: unknown): string => {
+  if (typeof k !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(k)) throw new Error('Chiave Jira non valida')
+  return k
+}
+
+/** Stati in cui la issue puo' passare adesso (dipendono dal workflow del progetto e dallo stato corrente). */
+export async function jiraTransitions(account: string, key: string): Promise<JiraTransition[]> {
+  const ctx = ctxFor(account)
+  const res = await fetch(`${ctx.base}/rest/api/3/issue/${issueKey(key)}/transitions`, { headers: ctx.headers })
+  if (!res.ok) throw new Error(`Jira ${res.status}: ${(await res.text()).slice(0, 200)}`)
+  const json = (await res.json()) as { transitions?: any[] }
+  return (json.transitions ?? []).map((t) => ({ id: String(t.id), name: t.name ?? '', to: t.to?.name ?? t.name ?? '', toCategory: t.to?.statusCategory?.key ?? '' }))
+}
+
+export async function jiraTransition(account: string, key: string, transitionId: string): Promise<void> {
+  if (typeof transitionId !== 'string' || !/^\d+$/.test(transitionId)) throw new Error('Transizione Jira non valida')
+  const ctx = ctxFor(account)
+  const res = await fetch(`${ctx.base}/rest/api/3/issue/${issueKey(key)}/transitions`, { method: 'POST', headers: ctx.headers, body: JSON.stringify({ transition: { id: transitionId } }) })
+  if (!res.ok) {
+    const text = await res.text()
+    // le transizioni con campi obbligatori (es. risoluzione) non si possono fare da qui
+    const m = /"errors":\{([^}]*)\}/.exec(text)
+    throw new Error(`Jira ${res.status}: ${m ? m[1].slice(0, 200) : text.slice(0, 200)}`)
+  }
+}
+
+export async function fetchJiraIssues(account: string): Promise<JiraIssue[]> {
+  const ctx = ctxFor(account)
+  const base = ctx.base
   const monday = mondayIso()
 
   // Oltre alle issue aperte servono quelle con un cambio di stato questa settimana (anche chiuse), per le viste "fatto".

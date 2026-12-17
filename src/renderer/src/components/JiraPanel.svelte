@@ -7,6 +7,7 @@
   import Panel from './Panel.svelte'
   import ClaudeButton from './ClaudeButton.svelte'
   import MultiClaude from './MultiClaude.svelte'
+  import type { JiraTransition } from '@shared/types'
 
   let { cardId = '' }: { cardId?: string } = $props()
 
@@ -32,6 +33,32 @@
   function dragStart(e: DragEvent, key: string, summary: string): void {
     e.dataTransfer?.setData('application/x-jira', JSON.stringify({ key, summary }))
     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'
+  }
+
+  // ---------- cambio stato: clic sul badge, menu con le transizioni possibili ----------
+  type Issue = (typeof visible)[number]
+  let menu = $state<{ issue: Issue; x: number; y: number; items: JiraTransition[] | null; busy: boolean } | null>(null)
+  let menuTicket = 0
+  async function openMenu(e: MouseEvent, issue: Issue): Promise<void> {
+    e.stopPropagation()
+    if (menu?.issue.key === issue.key) { menu = null; return }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    const ticket = ++menuTicket
+    menu = { issue, x: Math.min(r.left, window.innerWidth - 240), y: r.bottom + 4, items: null, busy: false }
+    const res = await window.api.jiraTransitions(issue.account ?? 'default', issue.key)
+    if (!menu || ticket !== menuTicket) return // chiuso o cambiato nel frattempo
+    if (res.ok) menu.items = res.data.filter((t) => t.to.toLowerCase() !== issue.status.toLowerCase())
+    else { claudeError = res.error; menu = null }
+  }
+  async function transition(t: JiraTransition): Promise<void> {
+    if (!menu || menu.busy) return
+    const issue = menu.issue
+    menu.busy = true
+    const res = await window.api.jiraTransition(issue.account ?? 'default', issue.key, t.id)
+    menu = null
+    claudeError = res.ok ? null : `${issue.key}: ${res.error}`
+    if (res.ok) s.update((d) => d.map((i) => (i.key === issue.key && i.account === issue.account ? { ...i, status: t.to, statusCategory: t.toCategory, statusChangedThisWeek: true } : i)))
+    await s.refresh()
   }
 
   let claudeError = $state<string | null>(null)
@@ -100,9 +127,11 @@
   <ClaudeButton kind="issue" project={i.project} label="Apri {i.key} in Claude" open={(t, f) => openClaude(i.key, i.summary, t, f)} />
   <button class="link key" onclick={() => window.api.openExternal(i.url)}>{i.key}</button>
   <span class="sum">{i.summary}{#if showEpic && !groupEpic && i.epicName}<span class="epic" title="Epica {i.epicKey}">{i.epicName}</span>{/if}</span>
-  <span class="badge" style="background:{col.bg};color:{col.fg}">{i.status}</span>
+  <button class="badge" style="background:{col.bg};color:{col.fg}" onclick={(e) => openMenu(e, i)} title="Cambia stato" aria-label="Cambia stato di {i.key} (ora {i.status})">{i.status} ▾</button>
   {#if multi && i.account}<span class="acc" title="Account Jira">{accounts.name('jira', i.account)}</span>{/if}
 {/snippet}
+
+<svelte:window onclick={() => (menu = null)} onkeydown={(e) => { if (e.key === 'Escape') menu = null }} />
 
 <Panel title="{layout.heading(cardId, 'Jira')}{s.data ? ` (${visible.length}/${s.data.length})` : ''}" loading={s.loading} error={s.error} onrefresh={s.refresh}>
   {#if shown.length > 1}
@@ -151,7 +180,21 @@
       {/each}
     {/if}
   </ul>
-  {#if selected.length}<MultiClaude issues={selected.map((i) => ({ key: i.key, summary: i.summary }))} onclear={clearPicked} onerror={(m) => (claudeError = m)} />{/if}
+  {#if menu}
+  <div class="smenu" style="left:{menu.x}px; top:{menu.y}px" role="menu" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
+    <div class="shead">{menu.issue.key}: sposta in</div>
+    {#if !menu.items}<div class="sempty">carico...</div>
+    {:else if !menu.items.length}<div class="sempty">nessuna transizione disponibile</div>
+    {:else}
+      {#each menu.items as t (t.id)}
+        {@const c = statusColors(t.to, t.toCategory)}
+        <button role="menuitem" class="sitem" disabled={menu.busy} onclick={() => transition(t)} title={t.name !== t.to ? t.name : ''}><span class="dot" style="background:{c.bg}"></span>{t.to}</button>
+      {/each}
+    {/if}
+  </div>
+{/if}
+
+{#if selected.length}<MultiClaude issues={selected.map((i) => ({ key: i.key, summary: i.summary }))} onclear={clearPicked} onerror={(m) => (claudeError = m)} />{/if}
 </Panel>
 
 <style>
@@ -179,5 +222,12 @@
   .empty { color: var(--muted); }
   .key { width: 76px; color: var(--muted); font-size: 12px; flex: none; }
   .sum { flex: 1; min-width: 0; }
-  .badge { font-size: 11px; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
+  .badge { font-size: 11px; border-radius: 6px; padding: 1px 7px; white-space: nowrap; border: 1px solid transparent; cursor: pointer; }
+  .badge:hover { border-color: var(--accent); }
+  .smenu { position: fixed; z-index: 50; min-width: 200px; max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); display: flex; flex-direction: column; }
+  .shead { font-size: 11px; color: var(--muted); padding: 4px 8px; }
+  .sempty { font-size: 12px; color: var(--muted); padding: 6px 8px; }
+  .sitem { background: none; border: 0; text-align: left; display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; font: inherit; font-size: 13px; }
+  .sitem:hover:not(:disabled) { background: #232733; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 </style>

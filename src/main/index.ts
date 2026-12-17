@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import icon from '../../build/icon.png?asset'
 import type { Section } from '../shared/types'
 import { loadEnv } from './env'
-import { fetchJiraIssues } from './services/jira'
+import { fetchJiraIssues, jiraTransition, jiraTransitions } from './services/jira'
 import { fetchTogglToday, fetchTogglMeta, createTogglEntry, updateTogglEntry } from './services/toggl'
 import { fetchPullRequests } from './services/github'
 import { fetchForgejoPrs } from './services/forgejo'
@@ -49,6 +49,8 @@ function registerIpc(): void {
   ipcMain.handle('claude:open-trello', (_e, c) => wrap(async () => { await openTrelloInClaude(c); return null }))
   ipcMain.handle('accounts', () => listAccounts())
   ipcMain.handle('jira', (_e, a) => wrap(() => fetchJiraIssues(acc(a))))
+  ipcMain.handle('jira:transitions', (_e, a, k) => wrap(() => jiraTransitions(acc(a), k)))
+  ipcMain.handle('jira:transition', (_e, a, k, t) => wrap(async () => { await jiraTransition(acc(a), k, t); return null }))
   ipcMain.handle('toggl', (_e, a) => wrap(() => fetchTogglToday(acc(a))))
   ipcMain.handle('prs', (_e, a) => wrap(() => fetchPullRequests(acc(a))))
   ipcMain.handle('forgejo:prs', (_e, a) => wrap(() => fetchForgejoPrs(acc(a))))

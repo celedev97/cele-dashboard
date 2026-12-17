@@ -170,6 +170,8 @@
               <option value="exclude">Nascondi questi stati</option>
               <option value="include">Mostra solo questi stati</option>
             </select>
+            <button onclick={() => vf.splice(idx - 1, 2, vf[idx], vf[idx - 1])} title="Sposta su" aria-label="Sposta su" disabled={idx === 0}>↑</button>
+            <button onclick={() => vf.splice(idx, 2, vf[idx + 1], vf[idx])} title="Sposta giù" aria-label="Sposta giù" disabled={idx === vf.length - 1}>↓</button>
             <button onclick={() => vf.splice(idx, 1)} title="Rimuovi vista" disabled={vf.length <= 1}>✕</button>
           </div>
           <div class="vlabel">{v.mode === 'exclude' ? 'Stati nascosti' : 'Stati mostrati (nessuno = tutti)'}</div>

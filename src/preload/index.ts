@@ -4,6 +4,8 @@ import type { DashboardApi } from '../shared/types'
 const api: DashboardApi = {
   accounts: () => ipcRenderer.invoke('accounts'),
   jira: (a) => ipcRenderer.invoke('jira', a),
+  jiraTransitions: (a, k) => ipcRenderer.invoke('jira:transitions', a, k),
+  jiraTransition: (a, k, t) => ipcRenderer.invoke('jira:transition', a, k, t),
   toggl: (a) => ipcRenderer.invoke('toggl', a),
   prs: (a) => ipcRenderer.invoke('prs', a),
   forgejoPrs: (a) => ipcRenderer.invoke('forgejo:prs', a),
