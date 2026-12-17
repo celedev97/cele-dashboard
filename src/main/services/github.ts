@@ -11,9 +11,9 @@ const FRAGMENT = `
     author { login }
     repository { nameWithOwner }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-    comments(last: 50) { nodes { author { login } createdAt reactionGroups { viewerHasReacted } } }
-    reviews(last: 50) { nodes { author { login } createdAt body reactionGroups { viewerHasReacted } } }
-    reviewThreads(last: 50) { nodes { isResolved comments(last: 30) { nodes { author { login } createdAt reactionGroups { viewerHasReacted } } } } }
+    comments(last: 50) { nodes { author { __typename login } createdAt reactionGroups { viewerHasReacted } } }
+    reviews(last: 50) { nodes { author { __typename login } createdAt body reactionGroups { viewerHasReacted } } }
+    reviewThreads(last: 50) { nodes { isResolved comments(last: 30) { nodes { author { __typename login } createdAt reactionGroups { viewerHasReacted } } } } }
   }`
 
 const today = (): string => new Date().toISOString().slice(0, 10)
@@ -25,7 +25,7 @@ const query = (): string => `query {
   review: search(query: "is:pr is:open review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 50) { nodes { ${FRAGMENT} } }
 }`
 
-interface Cm { author?: { login: string } | null; createdAt: string; body?: string; reactionGroups?: Array<{ viewerHasReacted: boolean }> }
+interface Cm { author?: { __typename?: string; login: string } | null; createdAt: string; body?: string; reactionGroups?: Array<{ viewerHasReacted: boolean }> }
 
 /**
  * Commenti di altri piu' recenti del mio ultimo commento (issue, review, thread non risolti)
@@ -39,7 +39,9 @@ export function countPending(n: any, me: string): number {
   ].filter(Boolean)
   const mine = (c: Cm): boolean => c.author?.login?.toLowerCase() === me.toLowerCase()
   const last = Math.max(0, ...all.filter(mine).map((c) => Date.parse(c.createdAt)))
-  return all.filter((c) => !mine(c) && Date.parse(c.createdAt) > last && !c.reactionGroups?.some((g) => g.viewerHasReacted)).length
+  // bot (SonarQube, Codacy, Copilot...): non sono commenti a cui rispondere
+  const bot = (c: Cm): boolean => c.author?.__typename === 'Bot' || /\[bot\]$|^(sonar|codacy|copilot)/i.test(c.author?.login ?? '')
+  return all.filter((c) => !mine(c) && !bot(c) && Date.parse(c.createdAt) > last && !c.reactionGroups?.some((g) => g.viewerHasReacted)).length
 }
 
 function map(n: any, account: string, me: string): PullRequest {
