@@ -15,7 +15,33 @@ async function get<T>(ctx: Ctx, path: string): Promise<T> {
 const search = (ctx: Ctx, flags: string): Promise<any[]> => get<any[]>(ctx, `/repos/issues/search?type=pulls&limit=50&${flags}`)
 
 /** Dettagli che la ricerca non da': branch, conflitti, CI, review. Errori parziali non bloccano la lista. */
-async function detail(ctx: Ctx, issue: any, account: string): Promise<PullRequest> {
+interface Cm { id: number; created_at?: string; submitted_at?: string; user?: { login?: string; type?: string; is_bot?: boolean } | null; body?: string; resolver?: unknown }
+const isBot = (u: Cm['user']): boolean => u?.is_bot === true || /^(bot|application)$/i.test(u?.type ?? '') || /\[bot\]$|^(sonar|codacy|copilot)/i.test(u?.login ?? '')
+
+/** Commenti di altri (non bot) piu' recenti del mio ultimo commento, senza mia reaction; thread risolti esclusi. */
+async function pendingComments(ctx: Ctx, repo: string, n: number, me: string, reviews: any[]): Promise<number> {
+  const [issueComments, inline] = await Promise.all([
+    get<Cm[]>(ctx, `/repos/${repo}/issues/${n}/comments`).catch(() => [] as Cm[]),
+    Promise.all((reviews ?? []).map((r) => get<Cm[]>(ctx, `/repos/${repo}/pulls/${n}/reviews/${r.id}/comments`).catch(() => [] as Cm[])))
+  ])
+  const revBodies: Cm[] = (reviews ?? []).filter((r) => r.body?.trim()).map((r) => ({ id: r.id, created_at: r.submitted_at, user: r.user, body: r.body }))
+  const all = [...issueComments, ...revBodies, ...inline.flat().filter((c) => !c.resolver)]
+  const when = (c: Cm): number => Date.parse(c.created_at ?? c.submitted_at ?? '') || 0
+  const mine = (c: Cm): boolean => c.user?.login?.toLowerCase() === me.toLowerCase()
+  const last = Math.max(0, ...all.filter(mine).map(when))
+  const cand = all.filter((c) => !mine(c) && !isBot(c.user) && when(c) > last)
+  // le review (corpo) non hanno endpoint reazioni: contano come senza reaction
+  const reacted = await Promise.all(
+    cand.map(async (c) => {
+      if (revBodies.includes(c)) return false
+      const rs = await get<Array<{ user?: { login?: string } }>>(ctx, `/repos/${repo}/issues/comments/${c.id}/reactions`).catch(() => [])
+      return (rs ?? []).some((r) => r.user?.login?.toLowerCase() === me.toLowerCase())
+    })
+  )
+  return reacted.filter((x) => !x).length
+}
+
+async function detail(ctx: Ctx, issue: any, account: string, me: string): Promise<PullRequest> {
   const repo: string = issue.repository.full_name
   const n: number = issue.number
   const pr = await get<any>(ctx, `/repos/${repo}/pulls/${n}`).catch(() => null)
@@ -24,6 +50,7 @@ async function detail(ctx: Ctx, issue: any, account: string): Promise<PullReques
     sha ? get<any>(ctx, `/repos/${repo}/commits/${sha}/status`).catch(() => null) : null,
     get<any[]>(ctx, `/repos/${repo}/pulls/${n}/reviews`).catch(() => [])
   ])
+  const pending = me ? await pendingComments(ctx, repo, n, me, reviews ?? []).catch(() => 0) : 0
   const st: string = status?.state ?? ''
   const checks: PullRequest['checks'] = !status || !status.total_count && !(status.statuses?.length) ? 'NONE' : st === 'success' ? 'SUCCESS' : st === 'failure' ? 'FAILURE' : st === 'error' ? 'ERROR' : 'PENDING'
   // ultima review "decisiva" per persona
@@ -50,7 +77,8 @@ async function detail(ctx: Ctx, issue: any, account: string): Promise<PullReques
     autoMerge: false,
     headRef: pr?.head?.ref ?? '',
     baseRef: pr?.base?.ref ?? '',
-    mergeState: clean ? 'CLEAN' : ''
+    mergeState: clean ? 'CLEAN' : '',
+    pendingComments: pending
   }
 }
 
@@ -63,10 +91,11 @@ export async function fetchForgejoPrs(account: string): Promise<PullRequests> {
     search(ctx, 'state=open&review_requested=true'),
     search(ctx, 'state=closed&created=true').catch(() => [])
   ])
+  const me: string = (await get<any>(ctx, '/user').catch(() => null))?.login ?? ''
   const cache = new Map<string, Promise<PullRequest>>()
   const one = (i: any): Promise<PullRequest> => {
     const k = `${i.repository.full_name}#${i.number}`
-    if (!cache.has(k)) cache.set(k, detail(ctx, i, account))
+    if (!cache.has(k)) cache.set(k, detail(ctx, i, account, me))
     return cache.get(k)!
   }
   const [m, r] = await Promise.all([Promise.all(mine.map(one)), Promise.all(review.map(one))])
