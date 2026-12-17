@@ -11,17 +11,38 @@ const FRAGMENT = `
     author { login }
     repository { nameWithOwner }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    comments(last: 50) { nodes { author { login } createdAt reactionGroups { viewerHasReacted } } }
+    reviews(last: 50) { nodes { author { login } createdAt body reactionGroups { viewerHasReacted } } }
+    reviewThreads(last: 50) { nodes { isResolved comments(last: 30) { nodes { author { login } createdAt reactionGroups { viewerHasReacted } } } } }
   }`
 
 const today = (): string => new Date().toISOString().slice(0, 10)
 
 const query = (): string => `query {
+  viewer { login }
   merged: search(query: "is:pr is:merged author:@me merged:>=${today()}", type: ISSUE, first: 1) { issueCount }
   mine: search(query: "is:pr is:open author:@me archived:false sort:updated-desc", type: ISSUE, first: 50) { nodes { ${FRAGMENT} } }
   review: search(query: "is:pr is:open review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 50) { nodes { ${FRAGMENT} } }
 }`
 
-function map(n: any, account: string): PullRequest {
+interface Cm { author?: { login: string } | null; createdAt: string; body?: string; reactionGroups?: Array<{ viewerHasReacted: boolean }> }
+
+/**
+ * Commenti di altri piu' recenti del mio ultimo commento (issue, review, thread non risolti)
+ * a cui non ho messo nessuna reaction. Se non ho mai commentato contano tutti.
+ */
+export function countPending(n: any, me: string): number {
+  const all: Cm[] = [
+    ...(n.comments?.nodes ?? []),
+    ...(n.reviews?.nodes ?? []).filter((r: Cm) => r?.body?.trim()),
+    ...(n.reviewThreads?.nodes ?? []).filter((t: any) => t && !t.isResolved).flatMap((t: any) => t.comments?.nodes ?? [])
+  ].filter(Boolean)
+  const mine = (c: Cm): boolean => c.author?.login?.toLowerCase() === me.toLowerCase()
+  const last = Math.max(0, ...all.filter(mine).map((c) => Date.parse(c.createdAt)))
+  return all.filter((c) => !mine(c) && Date.parse(c.createdAt) > last && !c.reactionGroups?.some((g) => g.viewerHasReacted)).length
+}
+
+function map(n: any, account: string, me: string): PullRequest {
   const state = n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state
   return {
     account,
@@ -39,7 +60,8 @@ function map(n: any, account: string): PullRequest {
     autoMerge: n.autoMergeRequest != null,
     headRef: n.headRefName ?? '',
     baseRef: n.baseRefName ?? '',
-    mergeState: n.mergeStateStatus ?? ''
+    mergeState: n.mergeStateStatus ?? '',
+    pendingComments: countPending(n, me)
   }
 }
 
@@ -74,10 +96,11 @@ export async function fetchPullRequests(account: string): Promise<PullRequests> 
     throw new Error(`gh fallito (${account}): ${(e.stderr || e.message || '').toString().slice(0, 200)}`)
   }
   const data = JSON.parse(stdout).data
+  const me: string = data.viewer?.login ?? account
   return {
     mergedToday: Number(data.merged?.issueCount) || 0,
-    mine: data.mine.nodes.filter(Boolean).map((n: any) => map(n, account)),
+    mine: data.mine.nodes.filter(Boolean).map((n: any) => map(n, account, me)),
     // unsubscribe/ignore da GitHub = "non mi interessa piu'": la PR esce dalla lista review anche se la richiesta resta
-    reviewRequested: data.review.nodes.filter((n: any) => n && n.viewerSubscription !== 'UNSUBSCRIBED' && n.viewerSubscription !== 'IGNORED').map((n: any) => map(n, account))
+    reviewRequested: data.review.nodes.filter((n: any) => n && n.viewerSubscription !== 'UNSUBSCRIBED' && n.viewerSubscription !== 'IGNORED').map((n: any) => map(n, account, me))
   }
 }

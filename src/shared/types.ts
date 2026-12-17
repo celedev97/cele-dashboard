@@ -116,6 +116,8 @@ export interface PullRequest {
   baseRef: string
   /** CLEAN = tutti i requisiti soddisfatti, pronta al merge */
   mergeState: string
+  /** commenti di altri dopo il mio ultimo commento, senza mia risposta ne' reaction (solo GitHub) */
+  pendingComments?: number
 }
 
 export interface PullRequests {

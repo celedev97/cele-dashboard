@@ -20,6 +20,7 @@
     if (p.reviewDecision === 'CHANGES_REQUESTED') t.push({ text: 'modifiche richieste', kind: 'bad' })
     else if (p.reviewDecision === 'APPROVED') t.push({ text: 'approvata', kind: 'ok' })
     else if (p.reviewDecision === 'REVIEW_REQUIRED') t.push({ text: 'in attesa review', kind: 'muted' })
+    if (p.pendingComments) t.unshift({ text: `${p.pendingComments} commento${p.pendingComments === 1 ? '' : 'i'} da gestire`, kind: 'warn' })
     if (ready(p)) t.unshift({ text: 'pronta al merge', kind: 'go' })
     if (p.autoMerge) t.unshift({ text: 'automerge', kind: 'auto' })
     return t
