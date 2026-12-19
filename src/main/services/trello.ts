@@ -36,7 +36,7 @@ export async function fetchTrello(account: string): Promise<TrelloData> {
         cards: 'open',
         card_fields: 'name,desc,pos,idList,idMembers,labels,due,dueComplete,shortUrl,dateLastActivity,badges',
         members: 'all',
-        member_fields: 'username,fullName'
+        member_fields: 'username,fullName,avatarUrl'
       })
     )
   )
@@ -52,7 +52,7 @@ export async function fetchTrello(account: string): Promise<TrelloData> {
       url: b.url,
       lists: (b.lists ?? []).map((l: any) => ({ id: l.id, name: l.name, pos: Number(l.pos) || 0 })).sort((x: any, y: any) => x.pos - y.pos),
       labels: (b.labels ?? []).map((l: any) => ({ id: l.id, name: l.name || '', color: l.color || '' })),
-      members: (b.members ?? []).map((m: any) => ({ id: m.id, username: m.username, fullName: m.fullName }))
+      members: (b.members ?? []).map((m: any) => ({ id: m.id, username: m.username, fullName: m.fullName, avatar: m.avatarUrl || '' }))
     })
     for (const c of b.cards ?? []) {
       const list = lists.get(c.idList)

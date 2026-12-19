@@ -137,6 +137,8 @@ export interface TrelloMember {
   id: string
   username: string
   fullName: string
+  /** URL base dell'avatar (aggiungere /50.png), vuoto se senza immagine */
+  avatar?: string
 }
 
 export interface TrelloList {
