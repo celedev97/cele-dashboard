@@ -31,8 +31,15 @@
   // chip delle liste: esclusioni temporanee (non salvate), come gli stati nella card Jira
   let hidden = $state<Set<string>>(new Set())
   // selezione multipla di persone (avatar), salvata nella card: se c'e', sostituisce il filtro "chi"
-  const pick = $derived(layout.list(cardId, 'pick'))
-  const inPick = (c: TrelloCard): boolean => !pick.length || c.members.some((m) => pick.includes(m))
+  // di default (nessuna scelta salvata e filtro "chi" = me): io + non assegnate
+  const NONE = '__none'
+  const pick = $derived.by(() => {
+    if (Array.isArray(layout.config(cardId, 'pick'))) return layout.list(cardId, 'pick')
+    if (filters.who !== 'me') return []
+    const us = Object.values(s.data?.mes ?? {}).map((m) => m.username)
+    return [...(us.length ? us : s.data?.me.username ? [s.data.me.username] : []), NONE]
+  })
+  const inPick = (c: TrelloCard): boolean => !pick.length || (pick.includes(NONE) && !c.members.length) || c.members.some((m) => pick.includes(m))
   const eff = $derived(pick.length ? { ...filters, who: 'all' } : filters)
   const people = $derived.by(() => {
     const want = filters.boards.map((b) => b.toLowerCase())
@@ -176,7 +183,7 @@
     // con filtro "me" la card nuova e' assegnata a me, altrimenti sparirebbe subito dalla vista
     const board = s.data?.boards.find((b) => b.id === g.boardId)
     const meId = board?.members.find((m) => m.username === meIn(board.account))?.id
-    const res = await window.api.trelloCreateCard(board?.account ?? 'default', g.listId, name, filters.who === 'me' ? meId : undefined)
+    const res = await window.api.trelloCreateCard(board?.account ?? 'default', g.listId, name, (pick.length ? pick.includes(meIn(board?.account)) : filters.who === 'me') ? meId : undefined)
     error = res.ok ? null : res.error
     if (res.ok) { newName = ''; adding = null; await s.refresh() }
   }
@@ -193,13 +200,14 @@
 {/snippet}
 
 <Panel title="{layout.heading(cardId, 'Card Trello')}{s.data ? ` (${visible.length}/${s.data.cards.length})` : ''}" loading={s.loading} error={s.error ?? error} onrefresh={s.refresh}>
-  {#if people.length > 1}
+  {#if people.length > 0}
     <div class="people" title="Clic per filtrare per persona (selezione multipla)">
       {#each people as p (p.username)}
         <button class="av" class:on={pick.includes(p.username)} title={p.fullName} onclick={() => togglePick(p.username)}>
           {#if p.avatar}<img src="{p.avatar}/50.png" alt={p.fullName} />{:else}{initials(p.fullName)}{/if}
         </button>
       {/each}
+      <button class="av none" class:on={pick.includes(NONE)} title="Non assegnate" onclick={() => togglePick(NONE)}>∅</button>
       {#if pick.length}<button class="link reset" onclick={() => layout.setConfig(cardId, 'pick', [])}>tutti</button>{/if}
     </div>
   {/if}
@@ -296,6 +304,7 @@
   .av { width: 28px; height: 28px; padding: 0; border-radius: 50%; overflow: hidden; font-size: 11px; font-weight: 600; opacity: .5; border: 2px solid transparent; display: grid; place-items: center; }
   .av img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .av:hover { opacity: .85; }
+  .av.none { border: 2px dashed var(--border); background: none; color: var(--muted); }
   .av.on { opacity: 1; border-color: var(--accent); }
   .chip { border-radius: 999px; font-size: 12px; padding: 1px 10px; }
   .chip b { font-weight: 500; opacity: .7; margin-left: 2px; }
