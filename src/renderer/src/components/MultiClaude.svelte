@@ -4,13 +4,16 @@
   import { views } from '../lib/views.svelte'
 
   /** Barra azioni della selezione multipla: clic = apre Claude con il template "piu' storie"; tasto destro = lo modifica. */
-  let { issues, onclear, onerror }: {
-    issues: { key: string; summary: string }[]
+  let { issues = [], cards = [], onclear, onerror }: {
+    issues?: { key: string; summary: string }[]
+    cards?: { title: string; url: string; board: string; list: string }[]
     onclear: () => void
     onerror: (msg: string | null) => void
   } = $props()
 
-  const projects = $derived([...new Set(issues.map((i) => i.key.replace(/-\d+$/, '')))])
+  const trello = $derived(cards.length > 0)
+  const count = $derived(trello ? cards.length : issues.length)
+  const projects = $derived(trello ? [...new Set(cards.map((c) => c.board))] : [...new Set(issues.map((i) => i.key.replace(/-\d+$/, '')))])
   let menu = $state(false)
   let text = $state('')
   let line = $state('')
@@ -18,16 +21,18 @@
   let err = $state('')
 
   async function launch(template?: string, ln?: string, fld?: string): Promise<void> {
-    const res = await window.api.openMultiInClaude({ issues: $state.snapshot(issues), template, line: ln, folder: fld })
+    const res = trello
+      ? await window.api.openTrelloMultiInClaude({ cards: $state.snapshot(cards), template, line: ln, folder: fld })
+      : await window.api.openMultiInClaude({ issues: $state.snapshot(issues), template, line: ln, folder: fld })
     onerror(res.ok ? null : res.error)
     if (res.ok) onclear()
   }
   function openMenu(e?: MouseEvent): void {
     e?.preventDefault()
     const c = views.settings?.claude
-    text = c?.multiPrompt ?? ''
-    line = c?.multiLine ?? ''
-    folder = c?.multiFolder ?? ''
+    text = (trello ? c?.trelloMultiPrompt : c?.multiPrompt) ?? ''
+    line = (trello ? c?.trelloMultiLine : c?.multiLine) ?? ''
+    folder = (trello ? c?.trelloMultiFolder : c?.multiFolder) ?? ''
     err = ''
     menu = true
   }
@@ -38,9 +43,15 @@
   async function save(thenOpen: boolean): Promise<void> {
     const s = views.settings
     if (!s) { err = 'Impostazioni non caricate'; return }
-    s.claude.multiPrompt = text.trim()
-    s.claude.multiLine = line.trim() || s.claude.multiLine
-    s.claude.multiFolder = folder.trim()
+    if (trello) {
+      s.claude.trelloMultiPrompt = text.trim()
+      s.claude.trelloMultiLine = line.trim() || s.claude.trelloMultiLine
+      s.claude.trelloMultiFolder = folder.trim()
+    } else {
+      s.claude.multiPrompt = text.trim()
+      s.claude.multiLine = line.trim() || s.claude.multiLine
+      s.claude.multiFolder = folder.trim()
+    }
     const res = await window.api.saveSettings($state.snapshot(s))
     if (!res.ok) { err = res.error; return }
     views.set(res.data)
@@ -54,17 +65,17 @@
 </script>
 
 <div class="bar" role="toolbar" aria-label="Azioni sulla selezione">
-  <span class="n"><b>{issues.length}</b> {issues.length === 1 ? 'selezionata' : 'selezionate'}<span class="p">{projects.join(' + ')}</span></span>
-  <button class="go" onclick={() => launch()} oncontextmenu={openMenu} title="Apri le storie selezionate in Claude (tasto destro: modifica il template)"><ClaudeIcon size={14} /> Apri in Claude</button>
-  <button class="link" onclick={() => openMenu()} title="Modifica il template per piu' storie">template</button>
+  <span class="n"><b>{count}</b> {count === 1 ? 'selezionata' : 'selezionate'}<span class="p">{projects.join(' + ')}</span></span>
+  <button class="go" onclick={() => launch()} oncontextmenu={openMenu} title="Apri la selezione in Claude (tasto destro: modifica il template)"><ClaudeIcon size={14} /> Apri in Claude</button>
+  <button class="link" onclick={() => openMenu()} title="Modifica il template per piu' selezioni">template</button>
   <button class="link" onclick={onclear}>deseleziona</button>
 </div>
 
 {#if menu}
-  <Modal title="Template Claude · più storie" onclose={() => (menu = false)}>
-    <label for="mtpl">Prompt (placeholder: <code>{'{keys}'} {'{stories}'} {'{count}'}</code>)</label>
+  <Modal title={trello ? 'Template Claude · più card' : 'Template Claude · più storie'} onclose={() => (menu = false)}>
+    <label for="mtpl">Prompt (placeholder: <code>{trello ? '{cards} {urls} {count}' : '{keys} {stories} {count}'}</code>)</label>
     <textarea id="mtpl" bind:value={text} rows="3" spellcheck="false"></textarea>
-    <label for="mline">Riga di <code>{'{stories}'}</code> (placeholder: <code>{'{key}'} {'{summary}'} {'{url}'}</code>)</label>
+    <label for="mline">Riga di <code>{trello ? '{cards}' : '{stories}'}</code> (placeholder: <code>{trello ? '{title} {url} {board} {list}' : '{key} {summary} {url}'}</code>)</label>
     <input id="mline" bind:value={line} spellcheck="false" />
     <label for="mfld">Cartella di lavoro (vuota = cartella di default)</label>
     <div class="row">

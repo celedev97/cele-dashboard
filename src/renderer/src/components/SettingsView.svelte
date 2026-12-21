@@ -309,6 +309,19 @@
         </div>
       </label>
 
+      <label>Prompt per piu' card Trello selezionate (placeholder: <code>{'{cards}'}</code> <code>{'{urls}'}</code> <code>{'{count}'}</code>)
+        <input bind:value={form.claude.trelloMultiPrompt} />
+      </label>
+      <label>Riga di <code>{'{cards}'}</code> (placeholder: <code>{'{title}'}</code> <code>{'{url}'}</code> <code>{'{board}'}</code> <code>{'{list}'}</code>)
+        <input bind:value={form.claude.trelloMultiLine} />
+      </label>
+      <label>Cartella per piu' card Trello (vuota = cartella di default)
+        <div class="row">
+          <input bind:value={form.claude.trelloMultiFolder} placeholder="(vuota)" />
+          <button onclick={() => browse(form!.claude.trelloMultiFolder, (v) => (form!.claude.trelloMultiFolder = v))}>Sfoglia</button>
+        </div>
+      </label>
+
       <h3>Regole per progetto</h3>
       <div class="grid head"><span>Progetto</span><span>Cartella</span><span>Prompt issue</span><span>Prompt PR</span><span></span></div>
       {#each form.claude.projects as p, idx (idx)}

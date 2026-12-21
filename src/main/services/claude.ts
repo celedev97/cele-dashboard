@@ -1,5 +1,5 @@
 import { shell } from 'electron'
-import type { ClaudeIssueRef, ClaudeMultiRef, ClaudePrRef, ClaudeTrelloRef } from '../../shared/types'
+import type { ClaudeIssueRef, ClaudeMultiRef, ClaudePrRef, ClaudeTrelloMultiRef, ClaudeTrelloRef } from '../../shared/types'
 import { getCredential } from '../credentials'
 import { loadSettings } from '../settings'
 import { trelloChecklists } from './trello'
@@ -93,6 +93,28 @@ export async function openTrelloInClaude(c: ClaudeTrelloRef): Promise<void> {
     .replaceAll('{labels}', (c.labels ?? []).join(', '))
     .replaceAll('{due}', c.due ? new Date(c.due).toLocaleString('it-IT') : '')
   await launch(prompt, c.folder?.trim() || rule?.folder.trim() || claude.defaultFolder.trim())
+}
+
+/** Piu' card Trello in un'unica sessione. Placeholder: {count} {cards} {urls}. */
+export async function openTrelloMultiInClaude(ref: ClaudeTrelloMultiRef): Promise<void> {
+  const cards = Array.isArray(ref.cards) ? ref.cards : []
+  if (!cards.length) throw new Error('Nessuna card selezionata')
+  if (cards.length > 50) throw new Error('Troppe card selezionate (massimo 50)')
+  for (const c of cards) if (!/^https:\/\//.test(String(c?.url))) throw new Error('URL della card non valido')
+  const { claude } = loadSettings()
+  const line = ref.line?.trim() || claude.trelloMultiLine
+  const list = cards
+    .map((c) => line
+      .replaceAll('{title}', String(c.title ?? '').slice(0, 300))
+      .replaceAll('{url}', c.url)
+      .replaceAll('{board}', String(c.board ?? ''))
+      .replaceAll('{list}', String(c.list ?? '')))
+    .join('\n')
+  const prompt = (ref.template?.trim() || claude.trelloMultiPrompt)
+    .replaceAll('{count}', String(cards.length))
+    .replaceAll('{urls}', cards.map((c) => c.url).join(' '))
+    .replaceAll('{cards}', list)
+  await launch(prompt, ref.folder?.trim() || claude.trelloMultiFolder.trim() || claude.defaultFolder.trim())
 }
 
 async function launch(prompt: string, folder: string): Promise<void> {

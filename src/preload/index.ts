@@ -36,6 +36,7 @@ const api: DashboardApi = {
   openInClaude: (issue) => ipcRenderer.invoke('claude:open', issue),
   openMultiInClaude: (ref) => ipcRenderer.invoke('claude:open-multi', ref),
   openPrInClaude: (pr) => ipcRenderer.invoke('claude:open-pr', pr),
+  openTrelloMultiInClaude: (ref) => ipcRenderer.invoke('claude:open-trello-multi', ref),
   openTrelloInClaude: (c) => ipcRenderer.invoke('claude:open-trello', c)
 }
 

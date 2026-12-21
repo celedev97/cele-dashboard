@@ -84,6 +84,9 @@ export const DEFAULT_SETTINGS: Settings = {
     multiPrompt: 'Lavora su queste {count} storie:\n{stories}',
     multiLine: '- {key}: {summary} ({url})',
     multiFolder: '',
+    trelloMultiPrompt: 'Lavora su queste {count} card Trello:\n{cards}',
+    trelloMultiLine: '- {title} ({board} > {list}): {url}',
+    trelloMultiFolder: '',
     projects: [
       { key: 'MGWD', folder: '', prompt: '/wj-story {key}', prPrompt: '/wj-review {key}' },
       { key: 'APCUP', folder: '', prompt: '/asuit-story {key}', prPrompt: '' }
@@ -143,6 +146,9 @@ function sanitize(raw: any): Settings {
       multiPrompt: str(c.multiPrompt, DEFAULT_SETTINGS.claude.multiPrompt),
       multiLine: str(c.multiLine, DEFAULT_SETTINGS.claude.multiLine),
       multiFolder: str(c.multiFolder, ''),
+      trelloMultiPrompt: str(c.trelloMultiPrompt, DEFAULT_SETTINGS.claude.trelloMultiPrompt),
+      trelloMultiLine: str(c.trelloMultiLine, DEFAULT_SETTINGS.claude.trelloMultiLine),
+      trelloMultiFolder: str(c.trelloMultiFolder, ''),
       projects: Array.isArray(c.projects)
         ? c.projects
             .map((p: any) => ({ key: str(p?.key, '').trim().toUpperCase(), folder: str(p?.folder, '').trim(), prompt: str(p?.prompt, ''), prPrompt: str(p?.prPrompt, '') }))

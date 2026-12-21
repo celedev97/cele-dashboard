@@ -97,7 +97,9 @@ export const MODULES: ModuleManifest[] = [
     ],
     cards: [{ type: 'jira.issues', name: 'Issue Jira', description: 'Le tue issue con le viste (preset di filtri) scelte in testa alla card.', configFields: [TITLE, ACCOUNTS, { key: 'viewIds', label: 'Viste mostrate', kind: 'jiraViews', hint: 'Nessuna spuntata = tutte. Le viste si creano in Impostazioni > Viste Jira.' },
       { key: 'showEpic', label: 'Epica', kind: 'select', options: [{ value: 'no', label: 'Non mostrare' }, { value: 'yes', label: 'Mostra il nome dell\'epica' }] },
-      { key: 'groupEpic', label: 'Raggruppa per epica', kind: 'select', hint: 'Solo con l\'epica mostrata.', options: [{ value: 'no', label: 'No' }, { value: 'yes', label: 'Si' }] }] }]
+      { key: 'groupEpic', label: 'Raggruppa per epica', kind: 'select', hint: 'Solo con l\'epica mostrata.', options: [{ value: 'no', label: 'No' }, { value: 'yes', label: 'Si' }] }] },
+    { type: 'jira.board', name: 'Kanban Jira', description: 'Le stesse issue e viste della card a lista, in colonne per stato. Trascinando una issue in un\'altra colonna ne cambi lo stato.', wide: true, configFields: [TITLE, ACCOUNTS, { key: 'viewIds', label: 'Viste mostrate', kind: 'jiraViews', hint: 'Nessuna spuntata = tutte. Le viste si creano in Impostazioni > Viste Jira.' },
+      { key: 'showEpic', label: 'Epica', kind: 'select', options: [{ value: 'no', label: 'Non mostrare' }, { value: 'yes', label: 'Mostra il nome dell\'epica' }] }] }]
   },
   {
     id: 'github',

@@ -7,6 +7,7 @@
   import Panel from './Panel.svelte'
   import ClaudeButton from './ClaudeButton.svelte'
   import TrelloCardModal from './TrelloCardModal.svelte'
+  import MultiClaude from './MultiClaude.svelte'
 
   let { cardId = '' }: { cardId?: string } = $props()
 
@@ -108,6 +109,23 @@
     const res = await window.api.openTrelloInClaude({ account: c.account, id: c.id, title: c.name, url: c.url, desc: c.desc, board: c.board, list: c.list, labels: c.labels.map((l) => l.name || l.color), due: c.due, template, folder })
     error = res.ok ? null : res.error
   }
+  // ---------- selezione multipla (checkbox visibile in hover, o sempre se c'e' una selezione) ----------
+  let picked = $state<Record<string, boolean>>({})
+  let lastPicked: string | null = null
+  const order = $derived(groups.flatMap((g) => g.cards))
+  // la selezione segue cio' che e' visibile: filtri o refresh che tolgono una card la deselezionano
+  const selected = $derived(order.filter((c) => picked[c.id]))
+  function pickOne(e: MouseEvent, id: string): void {
+    const on = (e.currentTarget as HTMLInputElement).checked
+    const ids = order.map((c) => c.id)
+    if (e.shiftKey && lastPicked && ids.includes(lastPicked)) {
+      const [a, b] = [ids.indexOf(lastPicked), ids.indexOf(id)].sort((x, y) => x - y)
+      for (const k of ids.slice(a, b + 1)) picked[k] = on
+    } else picked[id] = on
+    lastPicked = id
+  }
+  const clearPicked = (): void => { picked = {}; lastPicked = null }
+
   let openId = $state<string | null>(null)
   let error = $state<string | null>(null)
 
@@ -237,6 +255,7 @@
                 ondragend={() => { dragId = null; slotsOn = false; over = ''; mark = null }}>
                 {@render labelsOf(c)}
                 <div class="trow">
+                  <input type="checkbox" class="pick" class:show={selected.length > 0} checked={!!picked[c.id]} onclick={(e) => pickOne(e, c.id)} aria-label="Seleziona {c.name}" />
                   <button class="link title" onclick={() => (openId = c.id)}>{c.name}</button>
                   <ClaudeButton small kind="trello" project={c.board} label="Apri {c.name} in Claude" open={(t, f) => openClaude(c, t, f)} />
                 </div>
@@ -277,6 +296,7 @@
         {#each g.cards as c (c.id)}
           {@const due = dueInfo(c.due, c.dueComplete)}
           <li>
+            <input type="checkbox" class="pick" class:show={selected.length > 0} checked={!!picked[c.id]} onclick={(e) => pickOne(e, c.id)} aria-label="Seleziona {c.name}" />
             <ClaudeButton small kind="trello" project={c.board} label="Apri {c.name} in Claude" open={(t, f) => openClaude(c, t, f)} />
             <div class="main">
               <button class="link title" onclick={() => (openId = c.id)}>{c.name}</button>
@@ -294,6 +314,7 @@
       <p class="empty">Nessuna card con questi filtri</p>
     {/each}
   {/if}
+{#if selected.length}<MultiClaude cards={selected.map((c) => ({ title: c.name, url: c.url, board: c.board, list: c.list }))} onclear={clearPicked} onerror={(m) => (error = m)} />{/if}
 </Panel>
 
 {#if openId}<TrelloCardModal id={openId} onclose={() => (openId = null)} />{/if}
@@ -310,6 +331,8 @@
   .chip b { font-weight: 500; opacity: .7; margin-left: 2px; }
   .chip.off { color: var(--muted); text-decoration: line-through; background: none; }
   .reset { font-size: 12px; }
+  .pick { width: 14px; height: 14px; margin: 2px 0 0; flex: none; opacity: 0; cursor: pointer; accent-color: var(--accent); }
+  .tile:hover .pick, li:hover .pick, .pick.show, .pick:focus-visible { opacity: 1; }
   .ghead { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 8px 0 2px; }
   .ghead b { font-weight: 500; opacity: .7; }
   ul { list-style: none; margin: 0; padding: 0; overflow: auto; }

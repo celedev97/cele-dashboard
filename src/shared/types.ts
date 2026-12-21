@@ -279,6 +279,7 @@ export interface DashboardApi {
   openMultiInClaude: (ref: ClaudeMultiRef) => Promise<Section<null>>
   openPrInClaude: (pr: ClaudePrRef) => Promise<Section<null>>
   openTrelloInClaude: (card: ClaudeTrelloRef) => Promise<Section<null>>
+  openTrelloMultiInClaude: (ref: ClaudeTrelloMultiRef) => Promise<Section<null>>
 }
 
 /** Credenziali di un account come le vede il renderer: i token non escono mai dal main, solo se sono impostati. */
@@ -336,6 +337,11 @@ export interface ClaudeSettings {
   multiLine: string
   /** Cartella per l'avvio multiplo; vuota = cartella di default */
   multiFolder: string
+  /** Selezione di piu' card Trello. Placeholder: {count} {cards} (una riga per card, formato trelloMultiLine) {urls} */
+  trelloMultiPrompt: string
+  /** Formato di una riga di {cards}. Placeholder: {title} {url} {board} {list} */
+  trelloMultiLine: string
+  trelloMultiFolder: string
   projects: ProjectRule[]
 }
 
@@ -430,6 +436,14 @@ export interface ClaudeTrelloRef {
 export interface ClaudeMultiRef {
   issues: { key: string; summary: string }[]
   /** se presenti sostituiscono template, formato riga e cartella configurati (uso singolo) */
+  template?: string
+  line?: string
+  folder?: string
+}
+
+/** Avvio di Claude su piu' card Trello selezionate. */
+export interface ClaudeTrelloMultiRef {
+  cards: { title: string; url: string; board: string; list: string }[]
   template?: string
   line?: string
   folder?: string
