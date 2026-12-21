@@ -315,7 +315,7 @@
   ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
   li { display: flex; gap: 8px; align-items: center; padding: 7px 2px; border-top: 1px solid var(--border); }
   .main { flex: 1; min-width: 0; }
-  .title { text-align: left; }
+  .title { text-align: left; min-width: 0; overflow-wrap: anywhere; }
   .meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .labs { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0; }
   .lab { border: 0; border-radius: 4px; height: 8px; min-width: 32px; padding: 0; cursor: pointer; color: #fff; font-size: 11px; line-height: 1; }
